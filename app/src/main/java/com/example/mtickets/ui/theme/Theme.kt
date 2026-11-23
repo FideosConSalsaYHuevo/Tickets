@@ -13,8 +13,12 @@ private val DarkColorScheme = darkColorScheme(
     primaryContainer = VerdeContenedor80,
     onPrimaryContainer = VerdeSobreContenedor80,
     secondary = Gris80,
-    tertiary = Naranjo80
+    tertiary = Naranjo80,
+    surfaceVariant = Color(0xFFDCEBDD),
+    onSurfaceVariant = Color(0xFF3F5440),
+    surfaceContainerHighest = Color(0xFFDCEBDD)
 )
+
 
 private val LightColorScheme = lightColorScheme(
     primary = Verde40,
@@ -23,8 +27,11 @@ private val LightColorScheme = lightColorScheme(
     onPrimaryContainer = VerdeSobreContenedor40,
     secondary = Gris40,
     tertiary = Naranjo40,
-    background = Color(0xFFF7FAF7),
-    surface = Color(0xFFF7FAF7)
+    background = Color(0xFFEFEFEF),
+    surface = Color(0xFFB0FAB0),
+    surfaceVariant = Color(0xFFDCEBDD),
+    onSurfaceVariant = Color(0xFF3F5440),
+    surfaceContainerHighest = Color(0xFFDCEBDD)
 )
 
 @Composable
