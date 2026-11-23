@@ -62,6 +62,18 @@ dependencies {
     // Íconos de Material (CameraAlt, FilterList, etc.), igual que en el ejemplo TopAppBar.
     implementation("androidx.compose.material:material-icons-extended")
 
+    // Jetpack Compose y Material 3 (version 2025)
+    implementation("androidx.activity:activity-compose:1.9.0")
+    implementation("androidx.compose.material3:1.3.0")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.7.0")
+
+    // Retrofit y Gson Converter
+    implementation("com.squareup.retrofit2:retrofit:2.11.0")
+    implementation("com.squareup.retrofit2:converter-gson:2.11.0")
+
+    // Corrutinas para trabajo asincrónico
+    implementation("org.jetbrain.kotlinx:kotlinx-coroutines-android:1.8.0")
+
     testImplementation(libs.junit)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
