@@ -1,46 +1,41 @@
-# Tickets
+# Tickets - Sistema de Solicitudes de Mantención
 
-App móvil para Android donde se pueden crear y gestionar tickets de soporte dentro de un colegio. Si algo se echó a perder (un proyector, una silla, una luz, el computador de la biblioteca), alguien crea un ticket, se revisa y asigna a la persona que lo vaya a supervisar
+## 1. Integrantes
+* **Raúl Palestro**
 
-# Integrantes
+## 2. Funcionalidades Principales
+* **Autenticación y Control de Acceso por Roles (JWT):** Inicio de sesión con manejo de sesiones mediante `TokenManager` y vistas diferenciadas según perfil:
+  * **Solicitante:** Creación de nuevos tickets con selección de categoría, ubicación y detalle, visualización de sus solicitudes y confirmación de solución.
+  * **Administrador (TI):** Bandeja global con filtros dinámicos (estado, prioridad, categoría, ubicación, responsable y periodo), asignación de responsables, definición de prioridad y gestión de estados.
+  * **Responsable:** Visualización de tickets asignados, inicio de atención, solicitud de materiales, registro de comentarios y cierre técnico con acciones realizadas.
+* **Integración de API Externa:** Consumo mediante Retrofit de un servicio externo (`ExternalApiService`) integrado de forma independiente en el flujo visual de la aplicación.
+* **Pruebas Unitarias:** Cobertura superior al 80% de la lógica de negocio y repositorios utilizando **JUnit** y **MockK**.
 
-Raúl Palestro
+## 3. Endpoints Utilizados
 
-# ¿Qué hace la app?
+### Microservicio de Usuarios (`usuarios-llco` - Spring Boot / Render)
+* `POST /api/auth/login` — Autenticación de usuario y generación de token JWT.
+* `GET /api/usuarios/responsables` — Listado de técnicos/responsables activos para asignación.
 
-Hay tres tipos de usuario y cada uno ve cosas distintas:
+### Microservicio de Tickets y Catálogos (`tickets-esuc` - Spring Boot / Render + PostgreSQL Neon)
+* `GET /api/categorias` — Obtención del catálogo de categorías de mantención.
+* `GET /api/ubicaciones` — Obtención del catálogo de ubicaciones del establecimiento.
+* `GET /api/tickets` — Listado de tickets con soporte para filtros por estado, prioridad, categoría, ubicación y búsqueda.
+* `GET /api/tickets/{id}` — Consulta del detalle completo de un ticket (comentarios, historial de estados y evidencias).
+* `POST /api/tickets` — Creación de una nueva solicitud de mantención.
+* `PUT /api/tickets/{id}/gestionar` — Asignación de responsable, prioridad, categoría y cambio de estado (Administrador).
+* `PATCH /api/tickets/{id}/iniciar` — Inicio de atención técnica del ticket.
+* `PATCH /api/tickets/{id}/solucionar` — Registro de solución técnica aplicada.
+* `PATCH /api/tickets/{id}/confirmar` — Confirmación de cierre por parte del solicitante.
+* `PATCH /api/tickets/{id}/cancelar` — Cancelación de ticket con registro de motivo.
+* `POST /api/tickets/{id}/comentarios` — Agregado de comentarios en el historial del ticket.
+* `POST /api/tickets/{id}/materiales` — Registro de solicitud de materiales.
+* `DELETE /api/tickets/{id}` — Eliminación de ticket.
 
-Solicitante: crea tickets y ve el estado de los suyos Administrador: ve todos los tickets, los revisa, define prioridad y asigna un responsable Responsable de la solución: ve solo los tickets que le asignaron, los pone en proceso y los marca como solucionados
+### API Externa (`ExternalApiService` - JSONPlaceholder)
+* `GET /posts` — Consumo de publicaciones externas informativas mediante Retrofit sin interferir con la persistencia de los microservicios propios.
 
-# Funcionalidades implementadas
-
-* Login con validación
-* Lista de tickets según rol
-* Filtros por estado, prioridad, categoría, ubicación, responsable y período
-* Crear ticket con título, descripción, categoría, ubicación y detalle del lugar
-* Detalle del ticket
-* Estados que cambian al interactuar: Pendiente, Revisado, Asignado, En proceso, Solucionado, Cerrado y Cancelado.
-* Espacios de escritura para pedir materiales
-* Funcionalidad de camara para las pruebas
-* Persistencia local : los datos se mantienen aunque cierres la app.
-* Datos de prueba
-
-# Como iniciarlo
-
-Abre la carpeta del proyecto con Android Studio Espera a que Gradle termine de sincronizar Elige un emulador o conecta tu celular Dale al botón Run
-
-# Usuarios de prueba
-
-Los usuarios de prueba falsos, los cuales comparten una contraseña de prueba: 123456
-
-Administrador (TI) ti@mpaz.test
-
-Responsable luis@mpaz.test
-
-Responsable marta@mpaz.test
-
-Solicitante andrea@mpaz.test
-
-Solicitante jorge@mpaz.test
-
-Solicitante paula@mpaz.test
+## 4. Pasos para Ejecutar el Proyecto
+1. **Clonar el repositorio:**
+   ```bash
+   git clone https://github.com/FideosConSalsaYHuevo/Tickets.git
