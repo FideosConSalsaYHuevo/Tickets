@@ -1,161 +1,186 @@
 package com.example.mtickets.data
 
-import androidx.room.withTransaction
+import com.example.mtickets.data.model.*
+import com.example.mtickets.data.remote.ExternalApiService
+import com.example.mtickets.data.remote.RetrofitInstance
+import com.example.mtickets.data.remote.TicketsApiService
+import com.example.mtickets.data.remote.TokenManager
+import com.example.mtickets.data.remote.UsuariosApiService
 
-class TicketRepositorio(private val db: AppDatabase) {
+class TicketRepositorio(
+    private val ticketsApi: TicketsApiService = RetrofitInstance.ticketsApi,
+    private val usuariosApi: UsuariosApiService = RetrofitInstance.usuariosApi,
+    private val externalApi: ExternalApiService = RetrofitInstance.externalApi
+) {
 
-    private val dao = db.ticketDao()
+    // --- AUTENTICACIÓN Y USUARIOS ---
+    suspend fun login(correo: String, password: String): Result<LoginResponse> {
+        return try {
+            val res = usuariosApi.login(LoginRequest(correo, password))
+            if (res.isSuccessful && res.body() != null) {
+                val body = res.body()!!
+                TokenManager.saveSession(body.token, body.usuario)
+                Result.success(body)
+            } else {
+                Result.failure(Exception("Credenciales inválidas (${res.code()})"))
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun listarResponsables(): List<UsuarioResumen> {
+        return try {
+            val res = usuariosApi.getResponsables()
+            if (res.isSuccessful) res.body() ?: emptyList() else emptyList()
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
+
+    // --- CATÁLOGOS ---
+    suspend fun listarCategorias(): List<CatalogoDTO> {
+        return try {
+            val res = ticketsApi.listarCategorias()
+            if (res.isSuccessful) res.body() ?: emptyList() else emptyList()
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
+
+    suspend fun listarUbicaciones(): List<CatalogoDTO> {
+        return try {
+            val res = ticketsApi.listarUbicaciones()
+            if (res.isSuccessful) res.body() ?: emptyList() else emptyList()
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
+
+    // --- CRUD TICKETS ---
+    suspend fun listarTickets(
+        estado: String? = null,
+        prioridad: String? = null,
+        categoriaId: Long? = null,
+        ubicacionId: Long? = null,
+        query: String? = null
+    ): List<TicketDTO> {
+        return try {
+            val res = ticketsApi.listarTickets(estado, prioridad, categoriaId, ubicacionId, query)
+            if (res.isSuccessful) res.body() ?: emptyList() else emptyList()
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
+
+    suspend fun obtenerDetalle(ticketId: Long): TicketDetalleDTO? {
+        return try {
+            val res = ticketsApi.obtenerDetalle(ticketId)
+            if (res.isSuccessful) res.body() else null
+        } catch (e: Exception) {
+            null
+        }
+    }
 
     suspend fun crearTicket(
         titulo: String,
         descripcion: String,
-        categoriaId: Int,
-        ubicacionId: Int,
-        detalleUbicacion: String,
-        solicitanteId: Int,
-        rutasFotos: List<String>
-    ): String {
-        var codigo = ""
-        db.withTransaction {
-            val ahora = System.currentTimeMillis()
-            val id = dao.insertarTicket(
-                Ticket(
-                    titulo = titulo,
-                    descripcion = descripcion,
-                    categoriaId = categoriaId,
-                    ubicacionId = ubicacionId,
-                    detalleUbicacion = detalleUbicacion,
-                    solicitanteId = solicitanteId,
-                    fechaCreacion = ahora
-                )
-            ).toInt()
-
-            codigo = "MP-" + id.toString().padStart(4, '0')
-            dao.actualizarCodigo(id, codigo)
-
-            dao.insertarHistorial(
-                HistorialEstado(ticketId = id, estado = Estado.PENDIENTE, usuarioId = solicitanteId, fecha = ahora)
-            )
-            rutasFotos.forEach { ruta ->
-                dao.insertarEvidencia(
-                    Evidencia(ticketId = id, ruta = ruta, tipo = TipoEvidencia.PROBLEMA, usuarioId = solicitanteId, fecha = ahora)
-                )
+        categoriaId: Long,
+        ubicacionId: Long,
+        detalleUbicacion: String?
+    ): Result<TicketDTO> {
+        return try {
+            val req = CrearTicketRequest(titulo, descripcion, categoriaId, ubicacionId, detalleUbicacion)
+            val res = ticketsApi.crearTicket(req)
+            if (res.isSuccessful && res.body() != null) {
+                Result.success(res.body()!!)
+            } else {
+                Result.failure(Exception("Error al crear ticket (${res.code()})"))
             }
+        } catch (e: Exception) {
+            Result.failure(e)
         }
-        return codigo
     }
 
     suspend fun guardarGestion(
-        ticketId: Int,
-        actorId: Int,
-        categoriaId: Int,
-        prioridad: Prioridad?,
-        responsableId: Int?,
-        estadoDeseado: Estado
+        ticketId: Long,
+        categoriaId: Long,
+        prioridad: String?,
+        responsableId: Long?,
+        estadoDeseado: String
     ): String? {
-        val ticket = dao.buscarTicket(ticketId) ?: return "El ticket no existe"
-
-        if (ticket.estado == Estado.CERRADO || ticket.estado == Estado.CANCELADO) {
-            return "El ticket ya está ${ticket.estado.etiqueta.lowercase()} y no puede modificarse"
-        }
-
-        var estado = estadoDeseado
-        val cambioResponsable = responsableId != ticket.responsableId
-
-        if (cambioResponsable && responsableId != null &&
-            (estado == Estado.PENDIENTE || estado == Estado.REVISADO)
-        ) {
-            estado = Estado.ASIGNADO
-        }
-
-        val requiereResponsable = estado == Estado.ASIGNADO ||
-                estado == Estado.EN_PROCESO ||
-                estado == Estado.SOLUCIONADO
-        if (requiereResponsable && responsableId == null) {
-            return "Debe asignar un responsable para el estado \"${estado.etiqueta}\""
-        }
-        if (estado == Estado.ASIGNADO && prioridad == null) {
-            return "Defina la prioridad antes de asignar el ticket"
-        }
-        if (estado == Estado.CERRADO && ticket.estado != Estado.SOLUCIONADO) {
-            return "Solo se puede cerrar un ticket que esté solucionado"
-        }
-
-        val ahora = System.currentTimeMillis()
-        val actualizado = ticket.copy(
-            categoriaId = categoriaId,
-            prioridad = prioridad,
-            responsableId = responsableId,
-            estado = estado,
-            fechaAsignacion = if (cambioResponsable && responsableId != null) ahora else ticket.fechaAsignacion,
-            fechaSolucion = if (estado == Estado.SOLUCIONADO && ticket.estado != Estado.SOLUCIONADO) ahora else ticket.fechaSolucion,
-            fechaCierre = if (estado == Estado.CERRADO) ahora else ticket.fechaCierre
-        )
-
-        val nombreResponsable = if (cambioResponsable && responsableId != null) {
-            db.usuarioDao().buscarPorId(responsableId)?.nombre
-        } else null
-
-        db.withTransaction {
-            dao.actualizarTicket(actualizado)
-            if (estado != ticket.estado) {
-                dao.insertarHistorial(
-                    HistorialEstado(ticketId = ticketId, estado = estado, usuarioId = actorId, fecha = ahora)
-                )
-            }
-            if (nombreResponsable != null) {
-                dao.insertarComentario(
-                    Comentario(ticketId = ticketId, autorId = actorId, texto = "Ticket asignado a $nombreResponsable.", fecha = ahora)
-                )
-            }
-        }
-        return null
-    }
-
-    suspend fun cambiarEstado(ticketId: Int, actorId: Int, nuevoEstado: Estado) {
-        val ticket = dao.buscarTicket(ticketId) ?: return
-        val ahora = System.currentTimeMillis()
-        db.withTransaction {
-            dao.actualizarTicket(ticket.copy(estado = nuevoEstado))
-            dao.insertarHistorial(
-                HistorialEstado(ticketId = ticketId, estado = nuevoEstado, usuarioId = actorId, fecha = ahora)
-            )
+        return try {
+            val req = GestionRequest(categoriaId, prioridad, responsableId, estadoDeseado)
+            val res = ticketsApi.gestionarTicket(ticketId, req)
+            if (res.isSuccessful) null else "Error al actualizar gestión (${res.code()})"
+        } catch (e: Exception) {
+            e.message ?: "Error de red"
         }
     }
 
-    suspend fun marcarSolucionado(ticketId: Int, actorId: Int, acciones: String, rutasFotos: List<String>) {
-        val ticket = dao.buscarTicket(ticketId) ?: return
-        val ahora = System.currentTimeMillis()
-        db.withTransaction {
-            dao.actualizarTicket(ticket.copy(estado = Estado.SOLUCIONADO, fechaSolucion = ahora))
-            dao.insertarHistorial(
-                HistorialEstado(ticketId = ticketId, estado = Estado.SOLUCIONADO, usuarioId = actorId, fecha = ahora)
-            )
-            dao.insertarComentario(
-                Comentario(ticketId = ticketId, autorId = actorId, texto = "Acciones realizadas: $acciones", fecha = ahora)
-            )
-            rutasFotos.forEach { ruta ->
-                dao.insertarEvidencia(
-                    Evidencia(ticketId = ticketId, ruta = ruta, tipo = TipoEvidencia.SOLUCION, usuarioId = actorId, fecha = ahora)
-                )
-            }
+    suspend fun iniciarTicket(ticketId: Long): Boolean {
+        return try {
+            ticketsApi.iniciarTicket(ticketId).isSuccessful
+        } catch (e: Exception) {
+            false
         }
     }
 
-    suspend fun solicitarMateriales(ticketId: Int, actorId: Int, texto: String) {
-        val ticket = dao.buscarTicket(ticketId) ?: return
-        val ahora = System.currentTimeMillis()
-        db.withTransaction {
-            dao.actualizarTicket(ticket.copy(materiales = texto))
-            dao.insertarComentario(
-                Comentario(ticketId = ticketId, autorId = actorId, texto = "Requiere materiales o información: $texto", fecha = ahora)
-            )
+    suspend fun marcarSolucionado(ticketId: Long, acciones: String): Boolean {
+        return try {
+            ticketsApi.solucionarTicket(ticketId, AccionesRequest(acciones)).isSuccessful
+        } catch (e: Exception) {
+            false
         }
     }
 
-    suspend fun agregarComentario(ticketId: Int, autorId: Int, texto: String) {
-        dao.insertarComentario(
-            Comentario(ticketId = ticketId, autorId = autorId, texto = texto, fecha = System.currentTimeMillis())
-        )
+    suspend fun confirmarSolucion(ticketId: Long): Boolean {
+        return try {
+            ticketsApi.confirmarSolucion(ticketId).isSuccessful
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    suspend fun cancelarTicket(ticketId: Long, motivo: String): Boolean {
+        return try {
+            ticketsApi.cancelarTicket(ticketId, MotivoRequest(motivo)).isSuccessful
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    suspend fun eliminarTicket(ticketId: Long): Boolean {
+        return try {
+            ticketsApi.eliminarTicket(ticketId).isSuccessful
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    suspend fun agregarComentario(ticketId: Long, texto: String): Boolean {
+        return try {
+            ticketsApi.comentarTicket(ticketId, TextoRequest(texto)).isSuccessful
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    // --- API EXTERNA (Post) ---
+    suspend fun obtenerPostsExternos(): List<Post> {
+        return try {
+            val res = externalApi.getPosts()
+            if (res.isSuccessful) res.body()?.take(10) ?: emptyList() else emptyList()
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
+
+    suspend fun solicitarMateriales(ticketId: Long, texto: String): Boolean {
+        return try {
+            ticketsApi.solicitarMateriales(ticketId, TextoRequest(texto)).isSuccessful
+        } catch (e: Exception) {
+            false
+        }
     }
 }

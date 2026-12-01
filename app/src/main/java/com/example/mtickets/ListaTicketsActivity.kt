@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExtendedFloatingActionButton
@@ -44,18 +45,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.example.mtickets.data.AppDatabase
-import com.example.mtickets.data.Categoria
 import com.example.mtickets.data.Estado
 import com.example.mtickets.data.Prioridad
 import com.example.mtickets.data.Rol
+import com.example.mtickets.data.TicketRepositorio
 import com.example.mtickets.data.TicketVista
-import com.example.mtickets.data.Ubicacion
-import com.example.mtickets.data.Usuario
+import com.example.mtickets.data.model.CatalogoDTO
+import com.example.mtickets.data.model.TicketDTO
+import com.example.mtickets.data.model.UsuarioResumen
+import com.example.mtickets.data.remote.TokenManager
 import com.example.mtickets.ui.componentes.BarraSuperior
 import com.example.mtickets.ui.componentes.Selector
 import com.example.mtickets.ui.componentes.TarjetaTicket
 import com.example.mtickets.ui.theme.MTicketsTheme
+import java.time.Instant
 import java.util.Calendar
 
 class ListaTicketsActivity : ComponentActivity() {
@@ -71,7 +74,10 @@ class ListaTicketsActivity : ComponentActivity() {
                 PantallaLista(
                     usuarioId = usuarioId,
                     recarga = recarga,
-                    onCerrarSesion = { finish() }
+                    onCerrarSesion = {
+                        TokenManager.clearSession()
+                        finish()
+                    }
                 )
             }
         }
@@ -103,65 +109,129 @@ enum class Periodo(val etiqueta: String) {
     }
 }
 
+private fun parsearRol(rolTexto: String?): Rol {
+    return try {
+        if (rolTexto.isNullOrBlank()) Rol.SOLICITANTE else Rol.valueOf(rolTexto.uppercase())
+    } catch (_: Exception) {
+        Rol.SOLICITANTE
+    }
+}
+
+private fun parsearEstado(estadoTexto: String?): Estado {
+    return try {
+        if (estadoTexto.isNullOrBlank()) Estado.PENDIENTE else Estado.valueOf(estadoTexto.uppercase())
+    } catch (_: Exception) {
+        Estado.PENDIENTE
+    }
+}
+
+private fun parsearPrioridad(prioridadTexto: String?): Prioridad? {
+    return try {
+        if (prioridadTexto.isNullOrBlank()) null else Prioridad.valueOf(prioridadTexto.uppercase())
+    } catch (_: Exception) {
+        null
+    }
+}
+
+private fun parsearFechaMillis(fechaIso: String?): Long? {
+    return try {
+        if (fechaIso.isNullOrBlank()) null
+        else Instant.parse(fechaIso).toEpochMilli()
+    } catch (_: Exception) {
+        null
+    }
+}
+
+private fun TicketDTO.aVista(): TicketVista {
+    return TicketVista(
+        id = id.toInt(),
+        codigo = codigo,
+        titulo = titulo,
+        descripcion = descripcion,
+        categoriaId = categoria.id.toInt(),
+        categoria = categoria.nombre,
+        ubicacionId = ubicacion.id.toInt(),
+        ubicacion = ubicacion.nombre,
+        detalleUbicacion = detalleUbicacion ?: "",
+        solicitanteId = solicitanteId.toInt(),
+        solicitante = solicitante,
+        cargoSolicitante = cargoSolicitante,
+        prioridad = parsearPrioridad(prioridad),
+        estado = parsearEstado(estado),
+        responsableId = responsableId?.toInt(),
+        responsable = responsable,
+        materiales = materiales ?: "",
+        fechaCreacion = parsearFechaMillis(fechaCreacion) ?: System.currentTimeMillis(),
+        fechaAsignacion = parsearFechaMillis(fechaAsignacion),
+        fechaSolucion = parsearFechaMillis(fechaSolucion),
+        fechaCierre = parsearFechaMillis(fechaCierre)
+    )
+}
+
 @Composable
 fun PantallaLista(usuarioId: Int, recarga: Int, onCerrarSesion: () -> Unit) {
     val context = LocalContext.current
-    val db = remember { AppDatabase.getInstance(context) }
+    val repo = remember { TicketRepositorio() }
+    val usuarioActual = remember { TokenManager.currentUser }
 
-    var usuario by remember { mutableStateOf<Usuario?>(null) }
     var tickets by remember { mutableStateOf<List<TicketVista>>(emptyList()) }
     var cargando by remember { mutableStateOf(true) }
 
-    var categorias by remember { mutableStateOf<List<Categoria>>(emptyList()) }
-    var ubicaciones by remember { mutableStateOf<List<Ubicacion>>(emptyList()) }
-    var responsables by remember { mutableStateOf<List<Usuario>>(emptyList()) }
+    var categorias by remember { mutableStateOf<List<CatalogoDTO>>(emptyList()) }
+    var ubicaciones by remember { mutableStateOf<List<CatalogoDTO>>(emptyList()) }
+    var responsables by remember { mutableStateOf<List<UsuarioResumen>>(emptyList()) }
 
     var filtroEstado by remember { mutableStateOf<Estado?>(null) }
     var filtroPrioridad by remember { mutableStateOf<Prioridad?>(null) }
-    var filtroCategoria by remember { mutableStateOf<Categoria?>(null) }
-    var filtroUbicacion by remember { mutableStateOf<Ubicacion?>(null) }
-    var filtroResponsable by remember { mutableStateOf<Usuario?>(null) }
+    var filtroCategoria by remember { mutableStateOf<CatalogoDTO?>(null) }
+    var filtroUbicacion by remember { mutableStateOf<CatalogoDTO?>(null) }
+    var filtroResponsable by remember { mutableStateOf<UsuarioResumen?>(null) }
     var filtroPeriodo by remember { mutableStateOf<Periodo?>(null) }
 
     var mostrarFiltros by remember { mutableStateOf(false) }
     var menuAbierto by remember { mutableStateOf(false) }
 
-    LaunchedEffect(usuarioId, recarga, filtroEstado, filtroPrioridad, filtroCategoria, filtroUbicacion, filtroResponsable, filtroPeriodo) {
-        val u = db.usuarioDao().buscarPorId(usuarioId)
-        usuario = u
-        if (u != null) {
-            val dao = db.ticketDao()
-            tickets = when (u.rol) {
-                Rol.SOLICITANTE -> dao.listarDeSolicitante(u.id)
-                Rol.RESPONSABLE -> dao.listarAsignados(u.id)
-                Rol.ADMINISTRADOR -> dao.listarTodos(
-                    estado = filtroEstado?.name,
-                    prioridad = filtroPrioridad?.name,
-                    categoriaId = filtroCategoria?.id,
-                    ubicacionId = filtroUbicacion?.id,
-                    responsableId = filtroResponsable?.id,
-                    desde = filtroPeriodo?.desde()
-                )
-            }
+    val rolUsuario = parsearRol(usuarioActual?.rol)
+    val esAdmin = rolUsuario == Rol.ADMINISTRADOR
+    val esSolicitante = rolUsuario == Rol.SOLICITANTE
+
+    LaunchedEffect(
+        usuarioId,
+        recarga,
+        filtroEstado,
+        filtroPrioridad,
+        filtroCategoria,
+        filtroUbicacion,
+        filtroResponsable,
+        filtroPeriodo
+    ) {
+        cargando = true
+        val remotos = repo.listarTickets(
+            estado = filtroEstado?.name,
+            prioridad = filtroPrioridad?.name,
+            categoriaId = filtroCategoria?.id,
+            ubicacionId = filtroUbicacion?.id
+        )
+        val filtrados = remotos.filter { dto ->
+            val cumpleResp = filtroResponsable == null || dto.responsableId == filtroResponsable?.id
+            val fechaCreacionMs = parsearFechaMillis(dto.fechaCreacion) ?: 0L
+            val cumpleFecha = filtroPeriodo == null || fechaCreacionMs >= filtroPeriodo!!.desde()
+            cumpleResp && cumpleFecha
         }
+        tickets = filtrados.map { it.aVista() }
         cargando = false
     }
 
     LaunchedEffect(Unit) {
-        categorias = db.catalogoDao().listarCategorias()
-        ubicaciones = db.catalogoDao().listarUbicaciones()
-        responsables = db.usuarioDao().listarResponsables()
+        categorias = repo.listarCategorias()
+        ubicaciones = repo.listarUbicaciones()
+        responsables = repo.listarResponsables()
     }
 
-    val u = usuario
-    val esAdmin = u?.rol == Rol.ADMINISTRADOR
-    val esSolicitante = u?.rol == Rol.SOLICITANTE
-
-    val titulo = when (u?.rol) {
+    val titulo = when (rolUsuario) {
         Rol.SOLICITANTE -> "Mis solicitudes"
         Rol.ADMINISTRADOR -> "Bandeja de tickets"
         Rol.RESPONSABLE -> "Mis tickets asignados"
-        null -> "MTickets"
     }
 
     Scaffold(
@@ -195,11 +265,11 @@ fun PantallaLista(usuarioId: Int, recarga: Int, onCerrarSesion: () -> Unit) {
             )
         },
         floatingActionButton = {
-            if (esSolicitante && u != null) {
+            if (esSolicitante) {
                 ExtendedFloatingActionButton(
                     onClick = {
                         val intent = Intent(context, CrearTicketActivity::class.java)
-                        intent.putExtra(EXTRA_USUARIO_ID, u.id)
+                        intent.putExtra(EXTRA_USUARIO_ID, usuarioActual?.id?.toInt() ?: usuarioId)
                         context.startActivity(intent)
                     },
                     icon = { Icon(Icons.Default.Add, contentDescription = null) },
@@ -213,15 +283,15 @@ fun PantallaLista(usuarioId: Int, recarga: Int, onCerrarSesion: () -> Unit) {
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            if (u != null) {
+            if (usuarioActual != null) {
                 Column(modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)) {
                     Text(
-                        text = u.nombre,
+                        text = usuarioActual.nombre,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "${u.cargo} · ${u.rol.etiqueta}",
+                        text = "${usuarioActual.cargo} · ${rolUsuario.etiqueta}",
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
@@ -305,42 +375,51 @@ fun PantallaLista(usuarioId: Int, recarga: Int, onCerrarSesion: () -> Unit) {
                 }
             }
 
-            if (!cargando) {
-                Text(
-                    text = "${tickets.size} ticket(s)",
-                    style = MaterialTheme.typography.labelLarge,
-                    modifier = Modifier.padding(start = 16.dp, top = 8.dp)
-                )
-            }
-
-            if (!cargando && tickets.isEmpty()) {
+            if (cargando) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(24.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = when (u?.rol) {
-                            Rol.SOLICITANTE -> "Aún no has creado tickets. Usa el botón \"Nuevo ticket\"."
-                            Rol.RESPONSABLE -> "No tienes tickets asignados por ahora."
-                            else -> "No hay tickets que coincidan con los filtros."
-                        },
-                        style = MaterialTheme.typography.bodyLarge
-                    )
+                    CircularProgressIndicator()
                 }
             } else {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    items(tickets, key = { it.id }) { ticket ->
-                        TarjetaTicket(ticket = ticket) {
-                            val intent = Intent(context, DetalleTicketActivity::class.java)
-                            intent.putExtra(EXTRA_TICKET_ID, ticket.id)
-                            intent.putExtra(EXTRA_USUARIO_ID, usuarioId)
-                            context.startActivity(intent)
+                Text(
+                    text = "${tickets.size} ticket(s)",
+                    style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier.padding(start = 16.dp, top = 8.dp)
+                )
+
+                if (tickets.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(24.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = when (rolUsuario) {
+                                Rol.SOLICITANTE -> "Aún no has creado tickets. Usa el botón \"Nuevo ticket\"."
+                                Rol.RESPONSABLE -> "No tienes tickets asignados por ahora."
+                                else -> "No hay tickets que coincidan con los filtros."
+                            },
+                            style = MaterialTheme.typography.bodyLarge
+                        )
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        items(tickets, key = { it.id }) { ticket ->
+                            TarjetaTicket(ticket = ticket) {
+                                val intent = Intent(context, DetalleTicketActivity::class.java)
+                                intent.putExtra(EXTRA_TICKET_ID, ticket.id)
+                                intent.putExtra(EXTRA_USUARIO_ID, usuarioActual?.id?.toInt() ?: usuarioId)
+                                context.startActivity(intent)
+                            }
                         }
                     }
                 }

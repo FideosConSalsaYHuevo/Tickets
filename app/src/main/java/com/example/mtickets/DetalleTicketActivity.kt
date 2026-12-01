@@ -15,7 +15,9 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -23,6 +25,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -37,29 +40,29 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.example.mtickets.data.AppDatabase
-import com.example.mtickets.data.Categoria
-import com.example.mtickets.data.Comentario
 import com.example.mtickets.data.ComentarioVista
 import com.example.mtickets.data.Estado
-import com.example.mtickets.data.Evidencia
 import com.example.mtickets.data.HistorialVista
 import com.example.mtickets.data.Prioridad
 import com.example.mtickets.data.Rol
 import com.example.mtickets.data.TicketRepositorio
-import com.example.mtickets.data.TicketVista
-import com.example.mtickets.data.TipoEvidencia
-import com.example.mtickets.data.Usuario
+import com.example.mtickets.data.model.CatalogoDTO
+import com.example.mtickets.data.model.ComentarioDTO
+import com.example.mtickets.data.model.HistorialDTO
+import com.example.mtickets.data.model.TicketDTO
+import com.example.mtickets.data.model.TicketDetalleDTO
+import com.example.mtickets.data.model.UsuarioResumen
+import com.example.mtickets.data.remote.TokenManager
 import com.example.mtickets.ui.componentes.BarraSuperior
 import com.example.mtickets.ui.componentes.EstadoChip
 import com.example.mtickets.ui.componentes.FilaDato
-import com.example.mtickets.ui.componentes.GaleriaEvidencias
 import com.example.mtickets.ui.componentes.SeccionCard
 import com.example.mtickets.ui.componentes.Selector
 import com.example.mtickets.ui.componentes.SelectorFotos
 import com.example.mtickets.ui.componentes.formatearFecha
 import com.example.mtickets.ui.theme.MTicketsTheme
 import kotlinx.coroutines.launch
+import java.time.Instant
 
 class DetalleTicketActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -79,43 +82,65 @@ class DetalleTicketActivity : ComponentActivity() {
     }
 }
 
+private fun parseInstantMillis(iso: String?): Long? {
+    if (iso.isNullOrBlank()) return null
+    return runCatching { Instant.parse(iso).toEpochMilli() }.getOrNull()
+}
+
+private fun ComentarioDTO.aVista(): ComentarioVista {
+    val rolEnum = runCatching { Rol.valueOf(rol) }.getOrDefault(Rol.SOLICITANTE)
+    val fechaMillis = parseInstantMillis(fecha) ?: System.currentTimeMillis()
+    return ComentarioVista(
+        id = id.toInt(),
+        autor = autor,
+        rol = rolEnum,
+        texto = texto,
+        fecha = fechaMillis
+    )
+}
+
+private fun HistorialDTO.aVista(): HistorialVista {
+    val estadoEnum = runCatching { Estado.valueOf(estado) }.getOrDefault(Estado.PENDIENTE)
+    val fechaMillis = parseInstantMillis(fecha) ?: System.currentTimeMillis()
+    return HistorialVista(
+        estado = estadoEnum,
+        usuario = usuario,
+        fecha = fechaMillis
+    )
+}
+
 @Composable
 fun PantallaDetalle(ticketId: Int, usuarioId: Int, onVolver: () -> Unit) {
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val db = remember { AppDatabase.getInstance(context) }
-    val repo = remember { TicketRepositorio(db) }
+    val repo = remember { TicketRepositorio() }
+
+    val usuario = TokenManager.currentUser
+    val rolUsuario = usuario?.rol?.let { runCatching { Rol.valueOf(it) }.getOrNull() }
 
     var recarga by remember { mutableIntStateOf(0) }
-
-    var usuario by remember { mutableStateOf<Usuario?>(null) }
-    var ticket by remember { mutableStateOf<TicketVista?>(null) }
-    var comentarios by remember { mutableStateOf<List<ComentarioVista>>(emptyList()) }
-    var historial by remember { mutableStateOf<List<HistorialVista>>(emptyList()) }
-    var evidencias by remember { mutableStateOf<List<Evidencia>>(emptyList()) }
-    var categorias by remember { mutableStateOf<List<Categoria>>(emptyList()) }
-    var responsables by remember { mutableStateOf<List<Usuario>>(emptyList()) }
+    var detalle by remember { mutableStateOf<TicketDetalleDTO?>(null) }
+    var categorias by remember { mutableStateOf<List<CatalogoDTO>>(emptyList()) }
+    var responsables by remember { mutableStateOf<List<UsuarioResumen>>(emptyList()) }
     var cargado by remember { mutableStateOf(false) }
 
     LaunchedEffect(recarga) {
-        val dao = db.ticketDao()
-        usuario = db.usuarioDao().buscarPorId(usuarioId)
-        ticket = dao.buscarVista(ticketId)
-        comentarios = dao.listarComentarios(ticketId)
-        historial = dao.listarHistorial(ticketId)
-        evidencias = dao.listarEvidencias(ticketId)
-        categorias = db.catalogoDao().listarCategorias()
-        responsables = db.usuarioDao().listarResponsables()
+        cargado = false
+        detalle = repo.obtenerDetalle(ticketId.toLong())
         cargado = true
     }
 
-    val t = ticket
-    val u = usuario
+    LaunchedEffect(Unit) {
+        categorias = repo.listarCategorias()
+        responsables = repo.listarResponsables()
+    }
+
+    val t = detalle?.ticket
+    val estadoActual = t?.estado?.let { runCatching { Estado.valueOf(it) }.getOrDefault(Estado.PENDIENTE) } ?: Estado.PENDIENTE
 
     Scaffold(
         topBar = { BarraSuperior(titulo = t?.codigo ?: "Ticket", onVolver = onVolver) }
     ) { innerPadding ->
-        if (t == null || u == null) {
+        if (t == null || usuario == null) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -134,46 +159,38 @@ fun PantallaDetalle(ticketId: Int, usuarioId: Int, onVolver: () -> Unit) {
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                ResumenTicket(t)
+                ResumenTicketRemoto(t, estadoActual)
 
-                GaleriaEvidencias(
-                    titulo = "Fotografías del problema",
-                    rutas = evidencias.filter { it.tipo == TipoEvidencia.PROBLEMA }.map { it.ruta }
-                )
-                GaleriaEvidencias(
-                    titulo = "Evidencia de la solución",
-                    rutas = evidencias.filter { it.tipo == TipoEvidencia.SOLUCION }.map { it.ruta }
-                )
-
-                when (u.rol) {
-                    Rol.ADMINISTRADOR -> PanelAdministrador(
+                when (rolUsuario) {
+                    Rol.ADMINISTRADOR -> PanelAdministradorRemoto(
                         ticket = t,
-                        adminId = u.id,
+                        estadoActual = estadoActual,
                         categorias = categorias,
                         responsables = responsables,
                         repo = repo,
-                        onActualizado = { recarga++ }
+                        onActualizado = { recarga++ },
+                        onEliminado = onVolver
                     )
 
-                    Rol.RESPONSABLE -> PanelResponsable(
+                    Rol.RESPONSABLE -> PanelResponsableRemoto(
                         ticket = t,
-                        usuarioId = u.id,
+                        estadoActual = estadoActual,
                         repo = repo,
                         onActualizado = { recarga++ }
                     )
 
-                    Rol.SOLICITANTE -> {}
+                    else -> {}
                 }
 
-                SeccionHistorial(historial)
+                SeccionHistorial(detalle?.historial?.map { it.aVista() } ?: emptyList())
 
-                val cerrado = t.estado == Estado.CERRADO || t.estado == Estado.CANCELADO
+                val cerrado = estadoActual == Estado.CERRADO || estadoActual == Estado.CANCELADO
                 SeccionComentarios(
-                    comentarios = comentarios,
+                    comentarios = detalle?.comentarios?.map { it.aVista() } ?: emptyList(),
                     habilitado = !cerrado,
                     onEnviar = { texto ->
                         scope.launch {
-                            repo.agregarComentario(t.id, u.id, texto)
+                            repo.agregarComentario(t.id, texto)
                             recarga++
                         }
                     }
@@ -184,7 +201,8 @@ fun PantallaDetalle(ticketId: Int, usuarioId: Int, onVolver: () -> Unit) {
 }
 
 @Composable
-fun ResumenTicket(t: TicketVista) {
+fun ResumenTicketRemoto(t: TicketDTO, estadoEnum: Estado) {
+    val prioridadEnum = t.prioridad?.let { runCatching { Prioridad.valueOf(it) }.getOrNull() }
     SeccionCard(titulo = t.titulo) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -197,21 +215,21 @@ fun ResumenTicket(t: TicketVista) {
                 color = MaterialTheme.colorScheme.primary,
                 fontWeight = FontWeight.Bold
             )
-            EstadoChip(t.estado)
+            EstadoChip(estadoEnum)
         }
         HorizontalDivider()
 
-        val ubicacion = if (t.detalleUbicacion.isNotBlank()) "${t.ubicacion} (${t.detalleUbicacion})" else t.ubicacion
-        FilaDato("Categoría", t.categoria)
+        val ubicacion = if (!t.detalleUbicacion.isNullOrBlank()) "${t.ubicacion.nombre} (${t.detalleUbicacion})" else t.ubicacion.nombre
+        FilaDato("Categoría", t.categoria.nombre)
         FilaDato("Ubicación", ubicacion)
-        FilaDato("Prioridad", t.prioridad?.etiqueta ?: "Sin definir")
+        FilaDato("Prioridad", prioridadEnum?.etiqueta ?: "Sin definir")
         FilaDato("Solicitante", "${t.solicitante} · ${t.cargoSolicitante}")
         FilaDato("Responsable", t.responsable ?: "Sin asignar")
-        FilaDato("Creado", formatearFecha(t.fechaCreacion))
-        if (t.fechaAsignacion != null) FilaDato("Asignado", formatearFecha(t.fechaAsignacion))
-        if (t.fechaSolucion != null) FilaDato("Solucionado", formatearFecha(t.fechaSolucion))
-        if (t.fechaCierre != null) FilaDato("Cerrado", formatearFecha(t.fechaCierre))
-        if (t.materiales.isNotBlank()) FilaDato("Requiere", t.materiales)
+        parseInstantMillis(t.fechaCreacion)?.let { FilaDato("Creado", formatearFecha(it)) }
+        parseInstantMillis(t.fechaAsignacion)?.let { FilaDato("Asignado", formatearFecha(it)) }
+        parseInstantMillis(t.fechaSolucion)?.let { FilaDato("Solucionado", formatearFecha(it)) }
+        parseInstantMillis(t.fechaCierre)?.let { FilaDato("Cerrado", formatearFecha(it)) }
+        if (!t.materiales.isNullOrBlank()) FilaDato("Requiere", t.materiales)
 
         HorizontalDivider()
         Text(text = "Descripción", style = MaterialTheme.typography.labelLarge)
@@ -297,27 +315,29 @@ fun SeccionComentarios(
 }
 
 @Composable
-fun PanelAdministrador(
-    ticket: TicketVista,
-    adminId: Int,
-    categorias: List<Categoria>,
-    responsables: List<Usuario>,
+fun PanelAdministradorRemoto(
+    ticket: TicketDTO,
+    estadoActual: Estado,
+    categorias: List<CatalogoDTO>,
+    responsables: List<UsuarioResumen>,
     repo: TicketRepositorio,
-    onActualizado: () -> Unit
+    onActualizado: () -> Unit,
+    onEliminado: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    var categoria by remember(ticket, categorias) { mutableStateOf(categorias.find { it.id == ticket.categoriaId }) }
-    var prioridad by remember(ticket) { mutableStateOf(ticket.prioridad) }
+    var categoria by remember(ticket, categorias) { mutableStateOf(categorias.find { it.id == ticket.categoria.id }) }
+    var prioridad by remember(ticket) { mutableStateOf(ticket.prioridad?.let { runCatching { Prioridad.valueOf(it) }.getOrNull() }) }
     var responsable by remember(ticket, responsables) { mutableStateOf(responsables.find { it.id == ticket.responsableId }) }
-    var estado by remember(ticket) { mutableStateOf(ticket.estado) }
+    var estado by remember(ticket) { mutableStateOf(estadoActual) }
+    var confirmarEliminar by remember { mutableStateOf(false) }
 
-    val bloqueado = ticket.estado == Estado.CERRADO || ticket.estado == Estado.CANCELADO
+    val bloqueado = estadoActual == Estado.CERRADO || estadoActual == Estado.CANCELADO
 
     SeccionCard(titulo = "Gestión del ticket (administrador)") {
         if (bloqueado) {
-            Text("Este ticket está ${ticket.estado.etiqueta.lowercase()} y ya no admite cambios.")
+            Text("Este ticket está ${estadoActual.etiqueta.lowercase()} y ya no admite cambios.")
         } else {
             Selector(
                 etiqueta = "Categoría (confirmar)",
@@ -355,11 +375,10 @@ fun PanelAdministrador(
                     scope.launch {
                         val error = repo.guardarGestion(
                             ticketId = ticket.id,
-                            actorId = adminId,
-                            categoriaId = categoria?.id ?: ticket.categoriaId,
-                            prioridad = prioridad,
+                            categoriaId = categoria?.id ?: ticket.categoria.id,
+                            prioridad = prioridad?.name,
                             responsableId = responsable?.id,
-                            estadoDeseado = estado
+                            estadoDeseado = estado.name
                         )
                         Toast.makeText(context, error ?: "Cambios guardados", Toast.LENGTH_LONG).show()
                         if (error == null) onActualizado()
@@ -370,20 +389,13 @@ fun PanelAdministrador(
                 Text("Guardar cambios")
             }
 
-            if (ticket.estado == Estado.SOLUCIONADO) {
+            if (estadoActual == Estado.SOLUCIONADO) {
                 OutlinedButton(
                     onClick = {
                         scope.launch {
-                            val error = repo.guardarGestion(
-                                ticketId = ticket.id,
-                                actorId = adminId,
-                                categoriaId = categoria?.id ?: ticket.categoriaId,
-                                prioridad = prioridad,
-                                responsableId = responsable?.id,
-                                estadoDeseado = Estado.CERRADO
-                            )
-                            Toast.makeText(context, error ?: "Ticket cerrado", Toast.LENGTH_LONG).show()
-                            if (error == null) onActualizado()
+                            val ok = repo.confirmarSolucion(ticket.id)
+                            Toast.makeText(context, if (ok) "Ticket cerrado" else "No se pudo cerrar", Toast.LENGTH_LONG).show()
+                            if (ok) onActualizado()
                         }
                     },
                     modifier = Modifier.fillMaxWidth()
@@ -392,13 +404,47 @@ fun PanelAdministrador(
                 }
             }
         }
+
+        OutlinedButton(
+            onClick = { confirmarEliminar = true },
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("Eliminar ticket")
+        }
+    }
+
+    if (confirmarEliminar) {
+        AlertDialog(
+            onDismissRequest = { confirmarEliminar = false },
+            title = { Text("Eliminar ticket") },
+            text = { Text("¿Seguro que deseas eliminar permanentemente el ticket ${ticket.codigo}?") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmarEliminar = false
+                        scope.launch {
+                            if (repo.eliminarTicket(ticket.id)) {
+                                Toast.makeText(context, "Ticket eliminado", Toast.LENGTH_SHORT).show()
+                                onEliminado()
+                            } else {
+                                Toast.makeText(context, "No se pudo eliminar el ticket", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }
+                ) { Text("Eliminar", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmarEliminar = false }) { Text("Cancelar") }
+            }
+        )
     }
 }
 
 @Composable
-fun PanelResponsable(
-    ticket: TicketVista,
-    usuarioId: Int,
+fun PanelResponsableRemoto(
+    ticket: TicketDTO,
+    estadoActual: Estado,
     repo: TicketRepositorio,
     onActualizado: () -> Unit
 ) {
@@ -410,14 +456,15 @@ fun PanelResponsable(
     var fotos by rememberSaveable { mutableStateOf(listOf<String>()) }
 
     SeccionCard(titulo = "Trabajo del responsable") {
-        when (ticket.estado) {
+        when (estadoActual) {
             Estado.ASIGNADO -> {
                 Text("Cuando comiences a trabajar en este problema, cambia el estado a \"En proceso\".")
                 Button(
                     onClick = {
                         scope.launch {
-                            repo.cambiarEstado(ticket.id, usuarioId, Estado.EN_PROCESO)
-                            onActualizado()
+                            if (repo.iniciarTicket(ticket.id)) {
+                                onActualizado()
+                            }
                         }
                     },
                     modifier = Modifier.fillMaxWidth()
@@ -436,10 +483,11 @@ fun PanelResponsable(
                 OutlinedButton(
                     onClick = {
                         scope.launch {
-                            repo.solicitarMateriales(ticket.id, usuarioId, materiales.trim())
-                            materiales = ""
-                            Toast.makeText(context, "Solicitud registrada", Toast.LENGTH_SHORT).show()
-                            onActualizado()
+                            if (repo.solicitarMateriales(ticket.id, materiales.trim())) {
+                                materiales = ""
+                                Toast.makeText(context, "Solicitud registrada", Toast.LENGTH_SHORT).show()
+                                onActualizado()
+                            }
                         }
                     },
                     enabled = materiales.isNotBlank(),
@@ -463,11 +511,12 @@ fun PanelResponsable(
                 Button(
                     onClick = {
                         scope.launch {
-                            repo.marcarSolucionado(ticket.id, usuarioId, acciones.trim(), fotos)
-                            acciones = ""
-                            fotos = emptyList()
-                            Toast.makeText(context, "Ticket marcado como solucionado", Toast.LENGTH_SHORT).show()
-                            onActualizado()
+                            if (repo.marcarSolucionado(ticket.id, acciones.trim())) {
+                                acciones = ""
+                                fotos = emptyList()
+                                Toast.makeText(context, "Ticket marcado como solucionado", Toast.LENGTH_SHORT).show()
+                                onActualizado()
+                            }
                         }
                     },
                     enabled = acciones.isNotBlank(),
@@ -482,7 +531,7 @@ fun PanelResponsable(
             }
 
             else -> {
-                Text("Este ticket está ${ticket.estado.etiqueta.lowercase()}.")
+                Text("Este ticket está ${estadoActual.etiqueta.lowercase()}.")
             }
         }
     }

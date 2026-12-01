@@ -6,14 +6,19 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -27,13 +32,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import com.example.mtickets.data.AppDatabase
-import com.example.mtickets.data.Categoria
 import com.example.mtickets.data.TicketRepositorio
-import com.example.mtickets.data.Ubicacion
+import com.example.mtickets.data.model.CatalogoDTO
 import com.example.mtickets.ui.componentes.BarraSuperior
 import com.example.mtickets.ui.componentes.Selector
 import com.example.mtickets.ui.componentes.SelectorFotos
@@ -58,15 +61,12 @@ class CrearTicketActivity : ComponentActivity() {
 
 @Composable
 fun PantallaCrearTicket(usuarioId: Int, onVolver: () -> Unit) {
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val db = remember { AppDatabase.getInstance(context) }
-    val repo = remember { TicketRepositorio(db) }
+    val repo = remember { TicketRepositorio() }
 
-    var categorias by remember { mutableStateOf<List<Categoria>>(emptyList()) }
-    var ubicaciones by remember { mutableStateOf<List<Ubicacion>>(emptyList()) }
+    var categorias by remember { mutableStateOf<List<CatalogoDTO>>(emptyList()) }
+    var ubicaciones by remember { mutableStateOf<List<CatalogoDTO>>(emptyList()) }
 
-    // rememberSaveable conserva lo escrito si el teléfono se rota.
     var titulo by rememberSaveable { mutableStateOf("") }
     var descripcion by rememberSaveable { mutableStateOf("") }
     var detalleUbicacion by rememberSaveable { mutableStateOf("") }
@@ -75,11 +75,12 @@ fun PantallaCrearTicket(usuarioId: Int, onVolver: () -> Unit) {
     var fotos by rememberSaveable { mutableStateOf(listOf<String>()) }
 
     var enviando by remember { mutableStateOf(false) }
+    var errorEnvio by remember { mutableStateOf("") }
     var codigoCreado by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {
-        categorias = db.catalogoDao().listarCategorias()
-        ubicaciones = db.catalogoDao().listarUbicaciones()
+        categorias = repo.listarCategorias()
+        ubicaciones = repo.listarUbicaciones()
     }
 
     Scaffold(
@@ -96,27 +97,27 @@ fun PantallaCrearTicket(usuarioId: Int, onVolver: () -> Unit) {
         ) {
             OutlinedTextField(
                 value = titulo,
-                onValueChange = { titulo = it },
+                onValueChange = { titulo = it; errorEnvio = "" },
                 label = { Text("Título del problema") },
                 singleLine = true,
+                enabled = !enviando,
                 modifier = Modifier.fillMaxWidth()
             )
 
             Selector(
                 etiqueta = "Categoría",
                 opciones = categorias,
-                seleccionado = categorias.find { it.id == categoriaId },
+                seleccionado = categorias.find { it.id.toInt() == categoriaId },
                 texto = { it.nombre },
-                onSeleccion = { categoriaId = it?.id }
+                onSeleccion = { categoriaId = it?.id?.toInt() }
             )
 
-            // No se usa GPS: el usuario elige o escribe el lugar donde está el problema.
             Selector(
                 etiqueta = "Ubicación en la escuela",
                 opciones = ubicaciones,
-                seleccionado = ubicaciones.find { it.id == ubicacionId },
+                seleccionado = ubicaciones.find { it.id.toInt() == ubicacionId },
                 texto = { it.nombre },
-                onSeleccion = { ubicacionId = it?.id }
+                onSeleccion = { ubicacionId = it?.id?.toInt() }
             )
 
             OutlinedTextField(
@@ -124,14 +125,16 @@ fun PantallaCrearTicket(usuarioId: Int, onVolver: () -> Unit) {
                 onValueChange = { detalleUbicacion = it },
                 label = { Text("Detalle de la ubicación (opcional)") },
                 supportingText = { Text("Ej: segundo piso, cerca de la ventana") },
+                enabled = !enviando,
                 modifier = Modifier.fillMaxWidth()
             )
 
             OutlinedTextField(
                 value = descripcion,
-                onValueChange = { descripcion = it },
+                onValueChange = { descripcion = it; errorEnvio = "" },
                 label = { Text("Descripción") },
                 minLines = 3,
+                enabled = !enviando,
                 modifier = Modifier.fillMaxWidth()
             )
 
@@ -143,6 +146,14 @@ fun PantallaCrearTicket(usuarioId: Int, onVolver: () -> Unit) {
                 rutas = fotos,
                 onCambio = { fotos = it }
             )
+
+            if (errorEnvio.isNotEmpty()) {
+                Text(
+                    text = errorEnvio,
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
 
             Text(
                 text = "Esta aplicación no reemplaza los procedimientos de emergencia: " +
@@ -157,24 +168,40 @@ fun PantallaCrearTicket(usuarioId: Int, onVolver: () -> Unit) {
                     val ubi = ubicacionId
                     if (cat != null && ubi != null) {
                         enviando = true
+                        errorEnvio = ""
                         scope.launch {
-                            codigoCreado = repo.crearTicket(
+                            val resultado = repo.crearTicket(
                                 titulo = titulo.trim(),
                                 descripcion = descripcion.trim(),
-                                categoriaId = cat,
-                                ubicacionId = ubi,
-                                detalleUbicacion = detalleUbicacion.trim(),
-                                solicitanteId = usuarioId,
-                                rutasFotos = fotos
+                                categoriaId = cat.toLong(),
+                                ubicacionId = ubi.toLong(),
+                                detalleUbicacion = detalleUbicacion.trim().ifBlank { null }
                             )
                             enviando = false
+                            resultado.onSuccess { ticketCreado ->
+                                codigoCreado = ticketCreado.codigo
+                            }.onFailure { e ->
+                                errorEnvio = e.message ?: "No se pudo registrar el ticket"
+                            }
                         }
                     }
                 },
                 modifier = Modifier.fillMaxWidth(),
                 enabled = !enviando && validarTicket(titulo, descripcion, categoriaId, ubicacionId)
             ) {
-                Text("Enviar reporte")
+                if (enviando) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.onPrimary
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Enviando...")
+                    }
+                } else {
+                    Text("Enviar reporte")
+                }
             }
         }
     }
