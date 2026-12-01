@@ -39,3 +39,5 @@
 1. **Clonar el repositorio:**
    ```bash
    git clone https://github.com/FideosConSalsaYHuevo/Tickets.git
+
+<img width="579" height="556" alt="image" src="https://github.com/user-attachments/assets/9d16f157-25af-4630-9cc8-2eecc1dc4b66" />
