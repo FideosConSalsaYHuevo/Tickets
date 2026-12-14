@@ -5,6 +5,18 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -29,6 +41,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -73,132 +86,155 @@ fun PantallaLogin() {
     var cargando by remember { mutableStateOf(false) }
 
     var mostrarRecuperar by remember { mutableStateOf(false) }
+    var visible by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        visible = true
+    }
 
     Scaffold(
         topBar = { BarraSuperior("Tickets") }
     ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .imePadding()
-                .verticalScroll(rememberScrollState())
-                .padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+        AnimatedVisibility(
+            visible = visible,
+            enter = fadeIn(animationSpec = tween(450)) + slideInVertically(
+                initialOffsetY = { it / 10 },
+                animationSpec = tween(450)
+            )
         ) {
-            Text(
-                text = "Solicitudes de mantención",
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary
-            )
-            Text(
-                text = "Escuela Escritora Marcela Paz",
-                style = MaterialTheme.typography.bodyMedium
-            )
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .imePadding()
+                    .verticalScroll(rememberScrollState())
+                    .padding(24.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = "Solicitudes de mantención",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Text(
+                    text = "Escuela Escritora Marcela Paz",
+                    style = MaterialTheme.typography.bodyMedium
+                )
 
-            OutlinedTextField(
-                value = correo,
-                onValueChange = {
-                    correo = it
-                    error = ""
-                    mensajeExito = ""
-                },
-                label = { Text("Correo electrónico") },
-                singleLine = true,
-                enabled = !cargando,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            OutlinedTextField(
-                value = password,
-                onValueChange = {
-                    password = it
-                    error = ""
-                    mensajeExito = ""
-                },
-                label = { Text("Contraseña") },
-                singleLine = true,
-                enabled = !cargando,
-                visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            if (error.isNotEmpty()) {
-                Text(text = error, color = MaterialTheme.colorScheme.error)
-            }
-
-            if (mensajeExito.isNotEmpty()) {
-                Text(text = mensajeExito, color = MaterialTheme.colorScheme.primary)
-            }
-
-            Button(
-                onClick = {
-                    scope.launch {
-                        cargando = true
+                OutlinedTextField(
+                    value = correo,
+                    onValueChange = {
+                        correo = it
                         error = ""
                         mensajeExito = ""
-                        val resultado = repositorio.login(correo.trim(), password)
-                        cargando = false
-                        resultado.onSuccess { loginResponse ->
-                            val intent = Intent(context, ListaTicketsActivity::class.java)
-                            intent.putExtra(EXTRA_USUARIO_ID, loginResponse.usuario.id.toInt())
-                            context.startActivity(intent)
-                            password = ""
-                        }.onFailure { e ->
-                            error = e.message ?: "Error al iniciar sesión"
-                        }
-                    }
-                },
-                modifier = Modifier.fillMaxWidth(),
-                enabled = !cargando && validarLogin(correo, password)
-            ) {
-                if (cargando) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp,
-                            color = MaterialTheme.colorScheme.onPrimary
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Conectando...")
-                    }
-                } else {
-                    Text("Ingresar")
+                    },
+                    label = { Text("Correo electrónico") },
+                    singleLine = true,
+                    enabled = !cargando,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = {
+                        password = it
+                        error = ""
+                        mensajeExito = ""
+                    },
+                    label = { Text("Contraseña") },
+                    singleLine = true,
+                    enabled = !cargando,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                AnimatedVisibility(
+                    visible = error.isNotEmpty(),
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut()
+                ) {
+                    Text(text = error, color = MaterialTheme.colorScheme.error)
                 }
-            }
 
-            TextButton(
-                onClick = { mostrarRecuperar = true },
-                enabled = !cargando,
-                modifier = Modifier.align(Alignment.End)
-            ) {
-                Text("¿Olvidaste tu contraseña?")
-            }
+                AnimatedVisibility(
+                    visible = mensajeExito.isNotEmpty(),
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut()
+                ) {
+                    Text(text = mensajeExito, color = MaterialTheme.colorScheme.primary)
+                }
 
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text(
-                        text = "Usuarios de prueba (contraseña ${DatosPrueba.PASSWORD})",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold
-                    )
-                    DatosPrueba.usuariosDemo.forEach { demo ->
-                        TextButton(
-                            enabled = !cargando,
-                            onClick = {
-                                correo = demo.correo
-                                password = demo.password
-                                error = ""
-                                mensajeExito = ""
+                Button(
+                    onClick = {
+                        scope.launch {
+                            cargando = true
+                            error = ""
+                            mensajeExito = ""
+                            val resultado = repositorio.login(correo.trim(), password)
+                            cargando = false
+                            resultado.onSuccess { loginResponse ->
+                                val intent = Intent(context, ListaTicketsActivity::class.java)
+                                intent.putExtra(EXTRA_USUARIO_ID, loginResponse.usuario.id.toInt())
+                                context.startActivity(intent)
+                                password = ""
+                            }.onFailure { e ->
+                                error = e.message ?: "Error al iniciar sesión"
                             }
-                        ) {
-                            Text("${demo.rol.etiqueta}: ${demo.nombre} (${demo.correo})")
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .animateContentSize(),
+                    enabled = !cargando && validarLogin(correo, password)
+                ) {
+                    if (cargando) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.onPrimary
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Conectando...")
+                        }
+                    } else {
+                        Text("Ingresar")
+                    }
+                }
+
+                TextButton(
+                    onClick = { mostrarRecuperar = true },
+                    enabled = !cargando,
+                    modifier = Modifier.align(Alignment.End)
+                ) {
+                    Text("¿Olvidaste tu contraseña?")
+                }
+
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Text(
+                            text = "Usuarios de prueba (contraseña ${DatosPrueba.PASSWORD})",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        DatosPrueba.usuariosDemo.forEach { demo ->
+                            TextButton(
+                                enabled = !cargando,
+                                onClick = {
+                                    correo = demo.correo
+                                    password = demo.password
+                                    error = ""
+                                    mensajeExito = ""
+                                }
+                            ) {
+                                Text("${demo.rol.etiqueta}: ${demo.nombre} (${demo.correo})")
+                            }
                         }
                     }
                 }
@@ -244,58 +280,78 @@ private fun DialogoRecuperarPassword(
             Text(if (pasoConfirmacion) "Restablecer contraseña" else "Recuperar contraseña")
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (!pasoConfirmacion) {
-                    Text(
-                        text = "Ingresa el correo asociado a tu cuenta para generar un código de verificación.",
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                    OutlinedTextField(
-                        value = correoRec,
-                        onValueChange = { correoRec = it; errorDialogo = "" },
-                        label = { Text("Correo electrónico") },
-                        singleLine = true,
-                        enabled = !procesando,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                } else {
-                    if (codigoGeneradoInfo.isNotEmpty()) {
-                        Card(
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.secondaryContainer
-                            )
-                        ) {
+            Column(
+                modifier = Modifier.animateContentSize(),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                AnimatedContent(
+                    targetState = pasoConfirmacion,
+                    transitionSpec = {
+                        (slideInHorizontally { it / 3 } + fadeIn()) togetherWith
+                                (slideOutHorizontally { -it / 3 } + fadeOut())
+                    },
+                    label = "PasoRecuperacion"
+                ) { enConfirmacion ->
+                    if (!enConfirmacion) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text(
-                                text = "Código generado: $codigoGeneradoInfo (válido por 10 min)",
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(10.dp)
+                                text = "Ingresa el correo asociado a tu cuenta para generar un código de verificación.",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            OutlinedTextField(
+                                value = correoRec,
+                                onValueChange = { correoRec = it; errorDialogo = "" },
+                                label = { Text("Correo electrónico") },
+                                singleLine = true,
+                                enabled = !procesando,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            if (codigoGeneradoInfo.isNotEmpty()) {
+                                Card(
+                                    colors = CardDefaults.cardColors(
+                                        containerColor = MaterialTheme.colorScheme.secondaryContainer
+                                    )
+                                ) {
+                                    Text(
+                                        text = "Código generado: $codigoGeneradoInfo (válido por 10 min)",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(10.dp)
+                                    )
+                                }
+                            }
+                            OutlinedTextField(
+                                value = codigo,
+                                onValueChange = { codigo = it; errorDialogo = "" },
+                                label = { Text("Código de 6 dígitos") },
+                                singleLine = true,
+                                enabled = !procesando,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            OutlinedTextField(
+                                value = nuevaPassword,
+                                onValueChange = { nuevaPassword = it; errorDialogo = "" },
+                                label = { Text("Nueva contraseña (mín. 6 caracteres)") },
+                                singleLine = true,
+                                enabled = !procesando,
+                                visualTransformation = PasswordVisualTransformation(),
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                                modifier = Modifier.fillMaxWidth()
                             )
                         }
                     }
-                    OutlinedTextField(
-                        value = codigo,
-                        onValueChange = { codigo = it; errorDialogo = "" },
-                        label = { Text("Código de 6 dígitos") },
-                        singleLine = true,
-                        enabled = !procesando,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = nuevaPassword,
-                        onValueChange = { nuevaPassword = it; errorDialogo = "" },
-                        label = { Text("Nueva contraseña (mín. 6 caracteres)") },
-                        singleLine = true,
-                        enabled = !procesando,
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                        modifier = Modifier.fillMaxWidth()
-                    )
                 }
 
-                if (errorDialogo.isNotEmpty()) {
+                AnimatedVisibility(
+                    visible = errorDialogo.isNotEmpty(),
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut()
+                ) {
                     Text(
                         text = errorDialogo,
                         color = MaterialTheme.colorScheme.error,

@@ -5,6 +5,12 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -300,7 +306,11 @@ fun PantallaLista(usuarioId: Int, recarga: Int, onCerrarSesion: () -> Unit) {
                 }
             }
 
-            if (esAdmin && mostrarFiltros) {
+            AnimatedVisibility(
+                visible = esAdmin && mostrarFiltros,
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut()
+            ) {
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -378,68 +388,78 @@ fun PantallaLista(usuarioId: Int, recarga: Int, onCerrarSesion: () -> Unit) {
                 }
             }
 
-            if (cargando) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(24.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    CircularProgressIndicator()
-                }
-            } else {
-                val pendientesOffline = tickets.count { it.codigo == "OFFLINE-TMP" }
-                if (pendientesOffline > 0) {
-                    Card(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.secondaryContainer
-                        )
-                    ) {
-                        Text(
-                            text = "Modo sin conexión: tienes $pendientesOffline ticket(s) guardado(s) temporalmente en el dispositivo. Se enviarán automáticamente al recuperar internet.",
-                            style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.padding(12.dp)
-                        )
-                    }
-                }
-
-                Text(
-                    text = "${tickets.size} ticket(s)",
-                    style = MaterialTheme.typography.labelLarge,
-                    modifier = Modifier.padding(start = 16.dp, top = 8.dp)
-                )
-
-                if (tickets.isEmpty()) {
+            Crossfade(targetState = cargando, label = "CargaLista") { estaCargando ->
+                if (estaCargando) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(24.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(
-                            text = when (rolUsuario) {
-                                Rol.SOLICITANTE -> "Aún no has creado tickets. Usa el botón \"Nuevo ticket\"."
-                                Rol.RESPONSABLE -> "No tienes tickets asignados por ahora."
-                                else -> "No hay tickets que coincidan con los filtros."
-                            },
-                            style = MaterialTheme.typography.bodyLarge
-                        )
+                        CircularProgressIndicator()
                     }
                 } else {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        items(tickets, key = { it.id }) { ticket ->
-                            TarjetaTicket(ticket = ticket) {
-                                val intent = Intent(context, DetalleTicketActivity::class.java)
-                                intent.putExtra(EXTRA_TICKET_ID, ticket.id)
-                                intent.putExtra(EXTRA_USUARIO_ID, usuarioActual?.id?.toInt() ?: usuarioId)
-                                context.startActivity(intent)
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        val pendientesOffline = tickets.count { it.codigo == "OFFLINE-TMP" }
+                        AnimatedVisibility(
+                            visible = pendientesOffline > 0,
+                            enter = expandVertically() + fadeIn(),
+                            exit = shrinkVertically() + fadeOut()
+                        ) {
+                            Card(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                                colors = CardDefaults.cardColors(
+                                    containerColor = MaterialTheme.colorScheme.secondaryContainer
+                                )
+                            ) {
+                                Text(
+                                    text = "Modo sin conexión: tienes $pendientesOffline ticket(s) guardado(s) temporalmente en el dispositivo. Se enviarán automáticamente al recuperar internet.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.padding(12.dp)
+                                )
+                            }
+                        }
+
+                        Text(
+                            text = "${tickets.size} ticket(s)",
+                            style = MaterialTheme.typography.labelLarge,
+                            modifier = Modifier.padding(start = 16.dp, top = 8.dp)
+                        )
+
+                        if (tickets.isEmpty()) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(24.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = when (rolUsuario) {
+                                        Rol.SOLICITANTE -> "Aún no has creado tickets. Usa el botón \"Nuevo ticket\"."
+                                        Rol.RESPONSABLE -> "No tienes tickets asignados por ahora."
+                                        else -> "No hay tickets que coincidan con los filtros."
+                                    },
+                                    style = MaterialTheme.typography.bodyLarge
+                                )
+                            }
+                        } else {
+                            LazyColumn(
+                                modifier = Modifier.fillMaxSize(),
+                                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                items(tickets, key = { it.id }) { ticket ->
+                                    Box(modifier = Modifier.animateItem()) {
+                                        TarjetaTicket(ticket = ticket) {
+                                            val intent = Intent(context, DetalleTicketActivity::class.java)
+                                            intent.putExtra(EXTRA_TICKET_ID, ticket.id)
+                                            intent.putExtra(EXTRA_USUARIO_ID, usuarioActual?.id?.toInt() ?: usuarioId)
+                                            context.startActivity(intent)
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
