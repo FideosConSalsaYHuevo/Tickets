@@ -29,14 +29,12 @@ interface UsuarioDAO {
     @Insert
     suspend fun insertar(usuario: Usuario): Long
 
-    // Devuelve el usuario si el correo y la contraseña coinciden (o null).
     @Query("SELECT * FROM usuarios WHERE LOWER(correo) = LOWER(:correo) AND password = :password LIMIT 1")
     suspend fun login(correo: String, password: String): Usuario?
 
     @Query("SELECT * FROM usuarios WHERE id = :id")
     suspend fun buscarPorId(id: Int): Usuario?
 
-    // Quienes pueden resolver tickets: encargado de TI y personal auxiliar.
     @Query("SELECT * FROM usuarios WHERE rol IN ('ADMINISTRADOR', 'RESPONSABLE') ORDER BY nombre")
     suspend fun listarResponsables(): List<Usuario>
 
@@ -63,8 +61,6 @@ interface CatalogoDAO {
 @Dao
 interface TicketDAO {
 
-    // ----- Tickets -----
-
     @Insert
     suspend fun insertarTicket(ticket: Ticket): Long
 
@@ -80,15 +76,12 @@ interface TicketDAO {
     @Query(SELECT_TICKET + " WHERE t.id = :id")
     suspend fun buscarVista(id: Int): TicketVista?
 
-    // Tickets creados por un solicitante.
     @Query(SELECT_TICKET + " WHERE t.solicitanteId = :usuarioId ORDER BY t.fechaCreacion DESC")
     suspend fun listarDeSolicitante(usuarioId: Int): List<TicketVista>
 
-    // Solo los tickets asignados a un responsable.
     @Query(SELECT_TICKET + " WHERE t.responsableId = :usuarioId ORDER BY t.fechaCreacion DESC")
     suspend fun listarAsignados(usuarioId: Int): List<TicketVista>
 
-    // Bandeja del administrador: todos los tickets, con filtros opcionales (null = sin filtro).
     @Query(
         SELECT_TICKET + """
         WHERE (:estado IS NULL OR t.estado = :estado)
@@ -112,8 +105,6 @@ interface TicketDAO {
     @Query("SELECT COUNT(*) FROM tickets")
     suspend fun contarTickets(): Int
 
-    // ----- Comentarios -----
-
     @Insert
     suspend fun insertarComentario(comentario: Comentario)
 
@@ -127,8 +118,6 @@ interface TicketDAO {
         """
     )
     suspend fun listarComentarios(ticketId: Int): List<ComentarioVista>
-
-    // ----- Historial de estados -----
 
     @Insert
     suspend fun insertarHistorial(historial: HistorialEstado)
@@ -144,11 +133,31 @@ interface TicketDAO {
     )
     suspend fun listarHistorial(ticketId: Int): List<HistorialVista>
 
-    // ----- Evidencias (fotografías) -----
-
     @Insert
     suspend fun insertarEvidencia(evidencia: Evidencia)
 
     @Query("SELECT * FROM evidencias WHERE ticketId = :ticketId ORDER BY fecha ASC, id ASC")
     suspend fun listarEvidencias(ticketId: Int): List<Evidencia>
+}
+
+@Dao
+interface TicketCacheDAO {
+
+    @Insert(onConflict = androidx.room.OnConflictStrategy.REPLACE)
+    suspend fun guardarTodos(tickets: List<TicketCacheEntity>)
+
+    @Insert(onConflict = androidx.room.OnConflictStrategy.REPLACE)
+    suspend fun insertar(ticket: TicketCacheEntity): Long
+
+    @Query("SELECT * FROM tickets_cache ORDER BY localId DESC")
+    suspend fun listarTodos(): List<TicketCacheEntity>
+
+    @Query("SELECT * FROM tickets_cache WHERE pendienteSincronizar = 1")
+    suspend fun listarPendientesSincronizar(): List<TicketCacheEntity>
+
+    @Query("DELETE FROM tickets_cache WHERE pendienteSincronizar = 0")
+    suspend fun limpiarSincronizados()
+
+    @Query("DELETE FROM tickets_cache WHERE localId = :localId")
+    suspend fun eliminarPorLocalId(localId: Int)
 }

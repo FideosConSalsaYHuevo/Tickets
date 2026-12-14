@@ -45,6 +45,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.mtickets.data.AppDatabase
 import com.example.mtickets.data.Estado
 import com.example.mtickets.data.Prioridad
 import com.example.mtickets.data.Rol
@@ -171,7 +172,9 @@ private fun TicketDTO.aVista(): TicketVista {
 @Composable
 fun PantallaLista(usuarioId: Int, recarga: Int, onCerrarSesion: () -> Unit) {
     val context = LocalContext.current
-    val repo = remember { TicketRepositorio() }
+    val repo = remember {
+        TicketRepositorio(cacheDao = AppDatabase.getInstance(context).ticketCacheDao())
+    }
     val usuarioActual = remember { TokenManager.currentUser }
 
     var tickets by remember { mutableStateOf<List<TicketVista>>(emptyList()) }
@@ -385,6 +388,24 @@ fun PantallaLista(usuarioId: Int, recarga: Int, onCerrarSesion: () -> Unit) {
                     CircularProgressIndicator()
                 }
             } else {
+                val pendientesOffline = tickets.count { it.codigo == "OFFLINE-TMP" }
+                if (pendientesOffline > 0) {
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.secondaryContainer
+                        )
+                    ) {
+                        Text(
+                            text = "Modo sin conexión: tienes $pendientesOffline ticket(s) guardado(s) temporalmente en el dispositivo. Se enviarán automáticamente al recuperar internet.",
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(12.dp)
+                        )
+                    }
+                }
+
                 Text(
                     text = "${tickets.size} ticket(s)",
                     style = MaterialTheme.typography.labelLarge,
