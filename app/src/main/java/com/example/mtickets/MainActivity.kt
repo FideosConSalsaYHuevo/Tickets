@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -68,7 +69,10 @@ fun PantallaLogin() {
     var correo by rememberSaveable { mutableStateOf("") }
     var password by rememberSaveable { mutableStateOf("") }
     var error by remember { mutableStateOf("") }
+    var mensajeExito by remember { mutableStateOf("") }
     var cargando by remember { mutableStateOf(false) }
+
+    var mostrarRecuperar by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = { BarraSuperior("Tickets") }
@@ -98,6 +102,7 @@ fun PantallaLogin() {
                 onValueChange = {
                     correo = it
                     error = ""
+                    mensajeExito = ""
                 },
                 label = { Text("Correo electrónico") },
                 singleLine = true,
@@ -111,6 +116,7 @@ fun PantallaLogin() {
                 onValueChange = {
                     password = it
                     error = ""
+                    mensajeExito = ""
                 },
                 label = { Text("Contraseña") },
                 singleLine = true,
@@ -124,11 +130,16 @@ fun PantallaLogin() {
                 Text(text = error, color = MaterialTheme.colorScheme.error)
             }
 
+            if (mensajeExito.isNotEmpty()) {
+                Text(text = mensajeExito, color = MaterialTheme.colorScheme.primary)
+            }
+
             Button(
                 onClick = {
                     scope.launch {
                         cargando = true
                         error = ""
+                        mensajeExito = ""
                         val resultado = repositorio.login(correo.trim(), password)
                         cargando = false
                         resultado.onSuccess { loginResponse ->
@@ -159,6 +170,14 @@ fun PantallaLogin() {
                 }
             }
 
+            TextButton(
+                onClick = { mostrarRecuperar = true },
+                enabled = !cargando,
+                modifier = Modifier.align(Alignment.End)
+            ) {
+                Text("¿Olvidaste tu contraseña?")
+            }
+
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
@@ -176,6 +195,7 @@ fun PantallaLogin() {
                                 correo = demo.correo
                                 password = demo.password
                                 error = ""
+                                mensajeExito = ""
                             }
                         ) {
                             Text("${demo.rol.etiqueta}: ${demo.nombre} (${demo.correo})")
@@ -185,6 +205,160 @@ fun PantallaLogin() {
             }
         }
     }
+
+    if (mostrarRecuperar) {
+        DialogoRecuperarPassword(
+            correoInicial = correo,
+            repositorio = repositorio,
+            onDismiss = { mostrarRecuperar = false },
+            onPasswordActualizada = { correoActualizado ->
+                correo = correoActualizado
+                password = ""
+                error = ""
+                mensajeExito = "Contraseña actualizada. Ya puedes iniciar sesión."
+                mostrarRecuperar = false
+            }
+        )
+    }
+}
+
+@Composable
+private fun DialogoRecuperarPassword(
+    correoInicial: String,
+    repositorio: TicketRepositorio,
+    onDismiss: () -> Unit,
+    onPasswordActualizada: (String) -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    var correoRec by rememberSaveable { mutableStateOf(correoInicial) }
+    var codigo by rememberSaveable { mutableStateOf("") }
+    var nuevaPassword by rememberSaveable { mutableStateOf("") }
+    var pasoConfirmacion by rememberSaveable { mutableStateOf(false) }
+    var codigoGeneradoInfo by rememberSaveable { mutableStateOf("") }
+    var procesando by remember { mutableStateOf(false) }
+    var errorDialogo by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = { if (!procesando) onDismiss() },
+        title = {
+            Text(if (pasoConfirmacion) "Restablecer contraseña" else "Recuperar contraseña")
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (!pasoConfirmacion) {
+                    Text(
+                        text = "Ingresa el correo asociado a tu cuenta para generar un código de verificación.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    OutlinedTextField(
+                        value = correoRec,
+                        onValueChange = { correoRec = it; errorDialogo = "" },
+                        label = { Text("Correo electrónico") },
+                        singleLine = true,
+                        enabled = !procesando,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                } else {
+                    if (codigoGeneradoInfo.isNotEmpty()) {
+                        Card(
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.secondaryContainer
+                            )
+                        ) {
+                            Text(
+                                text = "Código generado: $codigoGeneradoInfo (válido por 10 min)",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(10.dp)
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = codigo,
+                        onValueChange = { codigo = it; errorDialogo = "" },
+                        label = { Text("Código de 6 dígitos") },
+                        singleLine = true,
+                        enabled = !procesando,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = nuevaPassword,
+                        onValueChange = { nuevaPassword = it; errorDialogo = "" },
+                        label = { Text("Nueva contraseña (mín. 6 caracteres)") },
+                        singleLine = true,
+                        enabled = !procesando,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                if (errorDialogo.isNotEmpty()) {
+                    Text(
+                        text = errorDialogo,
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            if (!pasoConfirmacion) {
+                TextButton(
+                    enabled = !procesando && correoRec.contains("@"),
+                    onClick = {
+                        scope.launch {
+                            procesando = true
+                            errorDialogo = ""
+                            val res = repositorio.solicitarRecuperacion(correoRec.trim())
+                            procesando = false
+                            res.onSuccess { data ->
+                                codigoGeneradoInfo = data.codigoDemo
+                                pasoConfirmacion = true
+                            }.onFailure { e ->
+                                errorDialogo = e.message ?: "Error al solicitar recuperación"
+                            }
+                        }
+                    }
+                ) {
+                    Text(if (procesando) "Generando..." else "Enviar código")
+                }
+            } else {
+                TextButton(
+                    enabled = !procesando && codigo.trim().length == 6 && nuevaPassword.length >= 6,
+                    onClick = {
+                        scope.launch {
+                            procesando = true
+                            errorDialogo = ""
+                            val res = repositorio.restablecerPassword(
+                                correo = correoRec.trim(),
+                                codigo = codigo.trim(),
+                                nuevaPassword = nuevaPassword
+                            )
+                            procesando = false
+                            res.onSuccess {
+                                onPasswordActualizada(correoRec.trim())
+                            }.onFailure { e ->
+                                errorDialogo = e.message ?: "No se pudo cambiar la contraseña"
+                            }
+                        }
+                    }
+                ) {
+                    Text(if (procesando) "Guardando..." else "Cambiar contraseña")
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(
+                enabled = !procesando,
+                onClick = onDismiss
+            ) {
+                Text("Cancelar")
+            }
+        }
+    )
 }
 
 fun validarLogin(correo: String, password: String): Boolean {

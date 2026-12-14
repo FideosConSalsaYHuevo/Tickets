@@ -39,6 +39,38 @@ class TicketRepositorio(
         }
     }
 
+    suspend fun solicitarRecuperacion(correo: String): Result<SolicitarRecuperacionResponse> {
+        return try {
+            val res = usuariosApi.solicitarRecuperacion(SolicitarRecuperacionRequest(correo))
+            if (res.isSuccessful && res.body() != null) {
+                Result.success(res.body()!!)
+            } else {
+                val msg = if (res.code() == 404) "No existe una cuenta activa con ese correo"
+                else "No se pudo solicitar el código (${res.code()})"
+                Result.failure(Exception(msg))
+            }
+        } catch (e: Exception) {
+            Result.failure(Exception("Error de conexión con el servidor"))
+        }
+    }
+
+    suspend fun restablecerPassword(correo: String, codigo: String, nuevaPassword: String): Result<Unit> {
+        return try {
+            val res = usuariosApi.restablecerPassword(
+                RestablecerPasswordRequest(correo, codigo, nuevaPassword)
+            )
+            if (res.isSuccessful) {
+                Result.success(Unit)
+            } else {
+                val msg = if (res.code() == 400) "Código incorrecto o expirado"
+                else "No se pudo actualizar la contraseña (${res.code()})"
+                Result.failure(Exception(msg))
+            }
+        } catch (e: Exception) {
+            Result.failure(Exception("Error de conexión con el servidor"))
+        }
+    }
+
     // --- CATÁLOGOS ---
     suspend fun listarCategorias(): List<CatalogoDTO> {
         return try {
