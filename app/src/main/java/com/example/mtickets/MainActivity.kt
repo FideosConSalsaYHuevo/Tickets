@@ -70,8 +70,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import com.example.mtickets.data.DatosPrueba
 import com.example.mtickets.data.TicketRepositorio
+import com.example.mtickets.data.model.LoginResponse
 import com.example.mtickets.ui.componentes.BarraSuperior
 import com.example.mtickets.ui.theme.MTicketsTheme
 import kotlinx.coroutines.launch
@@ -283,38 +283,6 @@ fun PantallaLogin() {
                     Spacer(modifier = Modifier.width(6.dp))
                     Text("¿Olvidaste tu contraseña?")
                 }
-
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Text(
-                            text = "Usuarios de prueba (contraseña ${DatosPrueba.PASSWORD})",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold
-                        )
-                        DatosPrueba.usuariosDemo.forEach { demo ->
-                            TextButton(
-                                enabled = !cargando,
-                                onClick = {
-                                    correo = demo.correo
-                                    password = demo.password
-                                    error = ""
-                                    mensajeExito = ""
-                                }
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Person,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("${demo.rol.etiqueta}: ${demo.nombre} (${demo.correo})")
-                            }
-                        }
-                    }
-                }
             }
         }
     }
@@ -355,7 +323,7 @@ fun PantallaLogin() {
 private fun DialogoRegistroUsuario(
     repositorio: TicketRepositorio,
     onDismiss: () -> Unit,
-    onRegistroExitoso: (com.example.mtickets.data.model.LoginResponse) -> Unit
+    onRegistroExitoso: (LoginResponse) -> Unit
 ) {
     val scope = rememberCoroutineScope()
     var nombre by rememberSaveable { mutableStateOf("") }
