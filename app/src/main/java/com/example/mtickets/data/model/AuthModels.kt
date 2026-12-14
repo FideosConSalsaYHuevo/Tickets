@@ -5,6 +5,21 @@ data class LoginRequest(
     val password: String
 )
 
+data class SolicitarRecuperacionRequest(
+    val correo: String
+)
+
+data class SolicitarRecuperacionResponse(
+    val mensaje: String,
+    val codigoDemo: String
+)
+
+data class RestablecerPasswordRequest(
+    val correo: String,
+    val codigo: String,
+    val nuevaPassword: String
+)
+
 data class UsuarioDTO(
     val id: Long,
     val nombre: String,

@@ -110,3 +110,30 @@ data class HistorialVista(
     val usuario: String,
     val fecha: Long
 )
+
+@Entity(tableName = "tickets_cache")
+data class TicketCacheEntity(
+    @PrimaryKey(autoGenerate = true) val localId: Int = 0,
+    val remoteId: Long,
+    val codigo: String,
+    val titulo: String,
+    val descripcion: String,
+    val categoriaId: Long,
+    val categoriaNombre: String,
+    val ubicacionId: Long,
+    val ubicacionNombre: String,
+    val detalleUbicacion: String?,
+    val solicitanteId: Long,
+    val solicitante: String,
+    val cargoSolicitante: String,
+    val prioridad: String?,
+    val estado: String,
+    val responsableId: Long?,
+    val responsable: String?,
+    val materiales: String?,
+    val fechaCreacion: String,
+    val fechaAsignacion: String?,
+    val fechaSolucion: String?,
+    val fechaCierre: String?,
+    val pendienteSincronizar: Boolean = false
+)

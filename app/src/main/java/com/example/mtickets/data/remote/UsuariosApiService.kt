@@ -8,6 +8,12 @@ interface UsuariosApiService {
     @POST("api/auth/login")
     suspend fun login(@Body request: LoginRequest): Response<LoginResponse>
 
+    @POST("api/auth/recuperar-password/solicitar")
+    suspend fun solicitarRecuperacion(@Body request: SolicitarRecuperacionRequest): Response<SolicitarRecuperacionResponse>
+
+    @POST("api/auth/recuperar-password/confirmar")
+    suspend fun restablecerPassword(@Body request: RestablecerPasswordRequest): Response<Unit>
+
     @GET("api/usuarios/me")
     suspend fun getMiPerfil(): Response<UsuarioDTO>
 

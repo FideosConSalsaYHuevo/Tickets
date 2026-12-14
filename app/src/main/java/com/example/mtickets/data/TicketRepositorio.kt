@@ -10,7 +10,8 @@ import com.example.mtickets.data.remote.UsuariosApiService
 class TicketRepositorio(
     private val ticketsApi: TicketsApiService = RetrofitInstance.ticketsApi,
     private val usuariosApi: UsuariosApiService = RetrofitInstance.usuariosApi,
-    private val externalApi: ExternalApiService = RetrofitInstance.externalApi
+    private val externalApi: ExternalApiService = RetrofitInstance.externalApi,
+    private val cacheDao: TicketCacheDAO? = null
 ) {
 
     // --- AUTENTICACIÓN Y USUARIOS ---
@@ -38,6 +39,38 @@ class TicketRepositorio(
         }
     }
 
+    suspend fun solicitarRecuperacion(correo: String): Result<SolicitarRecuperacionResponse> {
+        return try {
+            val res = usuariosApi.solicitarRecuperacion(SolicitarRecuperacionRequest(correo))
+            if (res.isSuccessful && res.body() != null) {
+                Result.success(res.body()!!)
+            } else {
+                val msg = if (res.code() == 404) "No existe una cuenta activa con ese correo"
+                else "No se pudo solicitar el código (${res.code()})"
+                Result.failure(Exception(msg))
+            }
+        } catch (e: Exception) {
+            Result.failure(Exception("Error de conexión con el servidor"))
+        }
+    }
+
+    suspend fun restablecerPassword(correo: String, codigo: String, nuevaPassword: String): Result<Unit> {
+        return try {
+            val res = usuariosApi.restablecerPassword(
+                RestablecerPasswordRequest(correo, codigo, nuevaPassword)
+            )
+            if (res.isSuccessful) {
+                Result.success(Unit)
+            } else {
+                val msg = if (res.code() == 400) "Código incorrecto o expirado"
+                else "No se pudo actualizar la contraseña (${res.code()})"
+                Result.failure(Exception(msg))
+            }
+        } catch (e: Exception) {
+            Result.failure(Exception("Error de conexión con el servidor"))
+        }
+    }
+
     // --- CATÁLOGOS ---
     suspend fun listarCategorias(): List<CatalogoDTO> {
         return try {
@@ -57,7 +90,7 @@ class TicketRepositorio(
         }
     }
 
-    // --- CRUD TICKETS ---
+    // --- CRUD TICKETS CON CACHÉ OFFLINE ---
     suspend fun listarTickets(
         estado: String? = null,
         prioridad: String? = null,
@@ -66,19 +99,33 @@ class TicketRepositorio(
         query: String? = null
     ): List<TicketDTO> {
         return try {
+            sincronizarPendientes()
             val res = ticketsApi.listarTickets(estado, prioridad, categoriaId, ubicacionId, query)
-            if (res.isSuccessful) res.body() ?: emptyList() else emptyList()
+            if (res.isSuccessful) {
+                val remotos = res.body() ?: emptyList()
+                cacheDao?.let { dao ->
+                    dao.limpiarSincronizados()
+                    dao.guardarTodos(remotos.map { it.toCacheEntity() })
+                }
+                remotos
+            } else {
+                leerDesdeCacheLocal(estado, prioridad, categoriaId, ubicacionId, query)
+            }
         } catch (e: Exception) {
-            emptyList()
+            leerDesdeCacheLocal(estado, prioridad, categoriaId, ubicacionId, query)
         }
     }
 
     suspend fun obtenerDetalle(ticketId: Long): TicketDetalleDTO? {
         return try {
             val res = ticketsApi.obtenerDetalle(ticketId)
-            if (res.isSuccessful) res.body() else null
+            if (res.isSuccessful) {
+                res.body()
+            } else {
+                obtenerDetalleDesdeCache(ticketId)
+            }
         } catch (e: Exception) {
-            null
+            obtenerDetalleDesdeCache(ticketId)
         }
     }
 
@@ -87,19 +134,101 @@ class TicketRepositorio(
         descripcion: String,
         categoriaId: Long,
         ubicacionId: Long,
-        detalleUbicacion: String?
+        detalleUbicacion: String?,
+        categoriaNombre: String = "Guardado offline",
+        ubicacionNombre: String = "Guardado offline"
     ): Result<TicketDTO> {
         return try {
             val req = CrearTicketRequest(titulo, descripcion, categoriaId, ubicacionId, detalleUbicacion)
             val res = ticketsApi.crearTicket(req)
             if (res.isSuccessful && res.body() != null) {
-                Result.success(res.body()!!)
+                val creado = res.body()!!
+                cacheDao?.insertar(creado.toCacheEntity())
+                Result.success(creado)
             } else {
                 Result.failure(Exception("Error al crear ticket (${res.code()})"))
             }
         } catch (e: Exception) {
-            Result.failure(e)
+            if (cacheDao != null) {
+                val temporal = TicketCacheEntity(
+                    remoteId = -System.currentTimeMillis(),
+                    codigo = "OFFLINE-TMP",
+                    titulo = titulo,
+                    descripcion = descripcion,
+                    categoriaId = categoriaId,
+                    categoriaNombre = categoriaNombre,
+                    ubicacionId = ubicacionId,
+                    ubicacionNombre = ubicacionNombre,
+                    detalleUbicacion = detalleUbicacion,
+                    solicitanteId = 0L,
+                    solicitante = "Usuario (Guardado local)",
+                    cargoSolicitante = "",
+                    prioridad = null,
+                    estado = "PENDIENTE_SYNC",
+                    responsableId = null,
+                    responsable = null,
+                    materiales = null,
+                    fechaCreacion = "Pendiente de conexión",
+                    fechaAsignacion = null,
+                    fechaSolucion = null,
+                    fechaCierre = null,
+                    pendienteSincronizar = true
+                )
+                cacheDao.insertar(temporal)
+                Result.success(temporal.toTicketDTO())
+            } else {
+                Result.failure(e)
+            }
         }
+    }
+
+    suspend fun sincronizarPendientes() {
+        val dao = cacheDao ?: return
+        val pendientes = dao.listarPendientesSincronizar()
+        for (item in pendientes) {
+            try {
+                val req = CrearTicketRequest(
+                    titulo = item.titulo,
+                    descripcion = item.descripcion,
+                    categoriaId = item.categoriaId,
+                    ubicacionId = item.ubicacionId,
+                    detalleUbicacion = item.detalleUbicacion
+                )
+                val res = ticketsApi.crearTicket(req)
+                if (res.isSuccessful) {
+                    dao.eliminarPorLocalId(item.localId)
+                }
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private suspend fun leerDesdeCacheLocal(
+        estado: String?,
+        prioridad: String?,
+        categoriaId: Long?,
+        ubicacionId: Long?,
+        query: String?
+    ): List<TicketDTO> {
+        val locales = cacheDao?.listarTodos()?.map { it.toTicketDTO() } ?: return emptyList()
+        return locales.filter { t ->
+            (estado == null || t.estado.equals(estado, ignoreCase = true)) &&
+                    (prioridad == null || t.prioridad.equals(prioridad, ignoreCase = true)) &&
+                    (categoriaId == null || t.categoria.id == categoriaId) &&
+                    (ubicacionId == null || t.ubicacion.id == ubicacionId) &&
+                    (query.isNullOrBlank() || t.titulo.contains(query, true) || t.descripcion.contains(query, true))
+        }
+    }
+
+    private suspend fun obtenerDetalleDesdeCache(ticketId: Long): TicketDetalleDTO? {
+        val encontrado = cacheDao?.listarTodos()?.find { it.remoteId == ticketId }?.toTicketDTO()
+            ?: return null
+        return TicketDetalleDTO(
+            ticket = encontrado,
+            comentarios = emptyList(),
+            historial = emptyList(),
+            evidencias = emptyList()
+        )
     }
 
     suspend fun guardarGestion(
@@ -184,3 +313,50 @@ class TicketRepositorio(
         }
     }
 }
+
+private fun TicketDTO.toCacheEntity() = TicketCacheEntity(
+    remoteId = id,
+    codigo = codigo,
+    titulo = titulo,
+    descripcion = descripcion,
+    categoriaId = categoria.id,
+    categoriaNombre = categoria.nombre,
+    ubicacionId = ubicacion.id,
+    ubicacionNombre = ubicacion.nombre,
+    detalleUbicacion = detalleUbicacion,
+    solicitanteId = solicitanteId,
+    solicitante = solicitante,
+    cargoSolicitante = cargoSolicitante,
+    prioridad = prioridad,
+    estado = estado,
+    responsableId = responsableId,
+    responsable = responsable,
+    materiales = materiales,
+    fechaCreacion = fechaCreacion,
+    fechaAsignacion = fechaAsignacion,
+    fechaSolucion = fechaSolucion,
+    fechaCierre = fechaCierre,
+    pendienteSincronizar = false
+)
+
+private fun TicketCacheEntity.toTicketDTO() = TicketDTO(
+    id = remoteId,
+    codigo = codigo,
+    titulo = titulo,
+    descripcion = descripcion,
+    categoria = CatalogoDTO(categoriaId, categoriaNombre),
+    ubicacion = CatalogoDTO(ubicacionId, ubicacionNombre),
+    detalleUbicacion = detalleUbicacion,
+    solicitanteId = solicitanteId,
+    solicitante = solicitante,
+    cargoSolicitante = cargoSolicitante,
+    prioridad = prioridad,
+    estado = estado,
+    responsableId = responsableId,
+    responsable = responsable,
+    materiales = materiales,
+    fechaCreacion = fechaCreacion,
+    fechaAsignacion = fechaAsignacion,
+    fechaSolucion = fechaSolucion,
+    fechaCierre = fechaCierre
+)

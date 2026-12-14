@@ -34,7 +34,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.example.mtickets.data.AppDatabase
 import com.example.mtickets.data.TicketRepositorio
 import com.example.mtickets.data.model.CatalogoDTO
 import com.example.mtickets.ui.componentes.BarraSuperior
@@ -61,8 +63,11 @@ class CrearTicketActivity : ComponentActivity() {
 
 @Composable
 fun PantallaCrearTicket(usuarioId: Int, onVolver: () -> Unit) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val repo = remember { TicketRepositorio() }
+    val repo = remember {
+        TicketRepositorio(cacheDao = AppDatabase.getInstance(context).ticketCacheDao())
+    }
 
     var categorias by remember { mutableStateOf<List<CatalogoDTO>>(emptyList()) }
     var ubicaciones by remember { mutableStateOf<List<CatalogoDTO>>(emptyList()) }
@@ -169,13 +174,17 @@ fun PantallaCrearTicket(usuarioId: Int, onVolver: () -> Unit) {
                     if (cat != null && ubi != null) {
                         enviando = true
                         errorEnvio = ""
+                        val catObj = categorias.find { it.id.toInt() == cat }
+                        val ubiObj = ubicaciones.find { it.id.toInt() == ubi }
                         scope.launch {
                             val resultado = repo.crearTicket(
                                 titulo = titulo.trim(),
                                 descripcion = descripcion.trim(),
                                 categoriaId = cat.toLong(),
                                 ubicacionId = ubi.toLong(),
-                                detalleUbicacion = detalleUbicacion.trim().ifBlank { null }
+                                detalleUbicacion = detalleUbicacion.trim().ifBlank { null },
+                                categoriaNombre = catObj?.nombre ?: "Categoría #$cat",
+                                ubicacionNombre = ubiObj?.nombre ?: "Ubicación #$ubi"
                             )
                             enviando = false
                             resultado.onSuccess { ticketCreado ->
@@ -208,11 +217,17 @@ fun PantallaCrearTicket(usuarioId: Int, onVolver: () -> Unit) {
 
     val codigo = codigoCreado
     if (codigo != null) {
+        val esOffline = codigo == "OFFLINE-TMP"
         AlertDialog(
             onDismissRequest = {},
-            title = { Text("Ticket creado") },
+            title = { Text(if (esOffline) "Guardado temporalmente" else "Ticket creado") },
             text = {
-                Text("Tu solicitud quedó registrada con el número $codigo. Puedes revisar su avance en \"Mis solicitudes\".")
+                Text(
+                    if (esOffline)
+                        "Sin conexión a internet. Tu solicitud quedó guardada localmente en el dispositivo y se sincronizará automáticamente cuando vuelvas a conectarte."
+                    else
+                        "Tu solicitud quedó registrada con el número $codigo. Puedes revisar su avance en \"Mis solicitudes\"."
+                )
             },
             confirmButton = {
                 TextButton(onClick = onVolver) { Text("Aceptar") }
