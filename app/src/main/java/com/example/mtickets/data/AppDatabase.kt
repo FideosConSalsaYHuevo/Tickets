@@ -13,9 +13,10 @@ import androidx.room.RoomDatabase
         Ticket::class,
         Comentario::class,
         HistorialEstado::class,
-        Evidencia::class
+        Evidencia::class,
+        TicketCacheEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -23,6 +24,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun usuarioDao(): UsuarioDAO
     abstract fun catalogoDao(): CatalogoDAO
     abstract fun ticketDao(): TicketDAO
+    abstract fun ticketCacheDao(): TicketCacheDAO
 
     companion object {
         @Volatile
@@ -34,7 +36,10 @@ abstract class AppDatabase : RoomDatabase() {
                     context.applicationContext,
                     AppDatabase::class.java,
                     "mtickets.db"
-                ).build().also { instancia = it }
+                )
+                    .fallbackToDestructiveMigration()
+                    .build()
+                    .also { instancia = it }
             }
         }
     }
