@@ -1,5 +1,13 @@
 package com.example.mtickets.ui.componentes
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,6 +41,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -50,7 +60,7 @@ fun formatearFecha(milisegundos: Long?): String {
     return formato.format(Date(milisegundos))
 }
 
-// Barra superior reutilizable (igual al ejemplo TopAppBar del profesor).
+// Barra superior reutilizable.
 // Si se entrega onVolver, aparece la flecha para regresar.
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -87,8 +97,7 @@ fun BarraSuperior(
     )
 }
 
-// Lista desplegable (botón + DropdownMenu, como "MenuComunas" del ejemplo de formularios).
-// Si se entrega textoVacio, se agrega una opción para dejar el campo sin selección (null).
+// Lista desplegable (botón + DropdownMenu) con rotación animada de flecha.
 @Composable
 fun <T> Selector(
     etiqueta: String,
@@ -99,6 +108,11 @@ fun <T> Selector(
     textoVacio: String? = null
 ) {
     var expandido by remember { mutableStateOf(false) }
+    val rotacionFlecha by animateFloatAsState(
+        targetValue = if (expandido) 180f else 0f,
+        animationSpec = tween(durationMillis = 200),
+        label = "RotacionFlecha"
+    )
 
     Column(modifier = Modifier.fillMaxWidth()) {
         Text(
@@ -117,7 +131,11 @@ fun <T> Selector(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Icon(Icons.Default.ArrowDropDown, contentDescription = null)
+                Icon(
+                    imageVector = Icons.Default.ArrowDropDown,
+                    contentDescription = null,
+                    modifier = Modifier.rotate(rotacionFlecha)
+                )
             }
 
             DropdownMenu(
@@ -147,10 +165,10 @@ fun <T> Selector(
     }
 }
 
-// Etiqueta de color con el estado del ticket.
+// Etiqueta de color animada con el estado del ticket.
 @Composable
 fun EstadoChip(estado: Estado) {
-    val (fondo, letra) = when (estado) {
+    val (fondoDestino, letraDestino) = when (estado) {
         Estado.PENDIENTE -> Color(0xFFFFE0B2) to Color(0xFF6D4C00)
         Estado.REVISADO -> Color(0xFFBBDEFB) to Color(0xFF0D47A1)
         Estado.ASIGNADO -> Color(0xFFD1C4E9) to Color(0xFF311B92)
@@ -159,6 +177,17 @@ fun EstadoChip(estado: Estado) {
         Estado.CERRADO -> Color(0xFFCFD8DC) to Color(0xFF263238)
         Estado.CANCELADO -> Color(0xFFFFCDD2) to Color(0xFFB71C1C)
     }
+    val fondo by animateColorAsState(
+        targetValue = fondoDestino,
+        animationSpec = tween(durationMillis = 300),
+        label = "FondoEstado"
+    )
+    val letra by animateColorAsState(
+        targetValue = letraDestino,
+        animationSpec = tween(durationMillis = 300),
+        label = "LetraEstado"
+    )
+
     Surface(
         color = fondo,
         contentColor = letra,
@@ -173,12 +202,23 @@ fun EstadoChip(estado: Estado) {
     }
 }
 
-// Tarjeta con el resumen de un ticket (se usa en las listas).
+// Tarjeta con el resumen de un ticket con leve efecto táctil al presionar.
 @Composable
 fun TarjetaTicket(ticket: TicketVista, onClick: () -> Unit) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val presionado by interactionSource.collectIsPressedAsState()
+    val escala by animateFloatAsState(
+        targetValue = if (presionado) 0.98f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "EscalaTarjeta"
+    )
+
     Card(
         onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
+        interactionSource = interactionSource,
+        modifier = Modifier
+            .fillMaxWidth()
+            .scale(escala),
         elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
     ) {
         Column(
@@ -223,11 +263,13 @@ fun TarjetaTicket(ticket: TicketVista, onClick: () -> Unit) {
     }
 }
 
-// Tarjeta con título, usada para agrupar secciones en la pantalla de detalle.
+// Tarjeta con título y transición de tamaño suave para la pantalla de detalle.
 @Composable
 fun SeccionCard(titulo: String, contenido: @Composable ColumnScope.() -> Unit) {
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .animateContentSize(),
         elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
     ) {
         Column(
