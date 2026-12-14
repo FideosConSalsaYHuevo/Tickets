@@ -17,7 +17,9 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -28,16 +30,25 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Login
+import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockReset
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -51,6 +62,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -93,7 +105,7 @@ fun PantallaLogin() {
     }
 
     Scaffold(
-        topBar = { BarraSuperior("Tickets") }
+        topBar = { BarraSuperior("mTickets") }
     ) { innerPadding ->
         AnimatedVisibility(
             visible = visible,
@@ -111,16 +123,39 @@ fun PantallaLogin() {
                     .padding(24.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text(
-                    text = "Solicitudes de mantención",
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary
-                )
-                Text(
-                    text = "Escuela Escritora Marcela Paz",
-                    style = MaterialTheme.typography.bodyMedium
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    modifier = Modifier.padding(bottom = 4.dp)
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primary,
+                        shadowElevation = 4.dp,
+                        modifier = Modifier.size(60.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Image(
+                                painter = painterResource(id = R.drawable.ic_launcher_foreground),
+                                contentDescription = "Logo mTickets",
+                                modifier = Modifier.size(56.dp)
+                            )
+                        }
+                    }
+                    Column {
+                        Text(
+                            text = "Solicitudes de mantención",
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            text = "Escuela Escritora Marcela Paz",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
 
                 OutlinedTextField(
                     value = correo,
@@ -130,6 +165,9 @@ fun PantallaLogin() {
                         mensajeExito = ""
                     },
                     label = { Text("Correo electrónico") },
+                    leadingIcon = {
+                        Icon(Icons.Default.Email, contentDescription = null)
+                    },
                     singleLine = true,
                     enabled = !cargando,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
@@ -144,6 +182,9 @@ fun PantallaLogin() {
                         mensajeExito = ""
                     },
                     label = { Text("Contraseña") },
+                    leadingIcon = {
+                        Icon(Icons.Default.Lock, contentDescription = null)
+                    },
                     singleLine = true,
                     enabled = !cargando,
                     visualTransformation = PasswordVisualTransformation(),
@@ -201,6 +242,12 @@ fun PantallaLogin() {
                             Text("Conectando...")
                         }
                     } else {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.Login,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
                         Text("Ingresar")
                     }
                 }
@@ -210,6 +257,12 @@ fun PantallaLogin() {
                     enabled = !cargando,
                     modifier = Modifier.align(Alignment.End)
                 ) {
+                    Icon(
+                        imageVector = Icons.Default.LockReset,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
                     Text("¿Olvidaste tu contraseña?")
                 }
 
@@ -233,6 +286,12 @@ fun PantallaLogin() {
                                     mensajeExito = ""
                                 }
                             ) {
+                                Icon(
+                                    imageVector = Icons.Default.Person,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
                                 Text("${demo.rol.etiqueta}: ${demo.nombre} (${demo.correo})")
                             }
                         }
@@ -276,6 +335,13 @@ private fun DialogoRecuperarPassword(
 
     AlertDialog(
         onDismissRequest = { if (!procesando) onDismiss() },
+        icon = {
+            Icon(
+                imageVector = Icons.Default.LockReset,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary
+            )
+        },
         title = {
             Text(if (pasoConfirmacion) "Restablecer contraseña" else "Recuperar contraseña")
         },
@@ -302,6 +368,9 @@ private fun DialogoRecuperarPassword(
                                 value = correoRec,
                                 onValueChange = { correoRec = it; errorDialogo = "" },
                                 label = { Text("Correo electrónico") },
+                                leadingIcon = {
+                                    Icon(Icons.Default.Email, contentDescription = null)
+                                },
                                 singleLine = true,
                                 enabled = !procesando,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
@@ -337,6 +406,9 @@ private fun DialogoRecuperarPassword(
                                 value = nuevaPassword,
                                 onValueChange = { nuevaPassword = it; errorDialogo = "" },
                                 label = { Text("Nueva contraseña (mín. 6 caracteres)") },
+                                leadingIcon = {
+                                    Icon(Icons.Default.Lock, contentDescription = null)
+                                },
                                 singleLine = true,
                                 enabled = !procesando,
                                 visualTransformation = PasswordVisualTransformation(),

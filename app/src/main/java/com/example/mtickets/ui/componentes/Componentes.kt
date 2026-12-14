@@ -47,6 +47,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.res.painterResource
+import androidx.compose.foundation.layout.size
+import com.example.mtickets.R
 import com.example.mtickets.data.Estado
 import com.example.mtickets.data.TicketVista
 import java.text.SimpleDateFormat
@@ -60,8 +65,6 @@ fun formatearFecha(milisegundos: Long?): String {
     return formato.format(Date(milisegundos))
 }
 
-// Barra superior reutilizable.
-// Si se entrega onVolver, aparece la flecha para regresar.
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BarraSuperior(
@@ -77,11 +80,27 @@ fun BarraSuperior(
             actionIconContentColor = MaterialTheme.colorScheme.onPrimary
         ),
         title = {
-            Text(
-                text = titulo,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.16f),
+                    modifier = Modifier.size(30.dp)
+                ) {
+                    Image(
+                        painter = painterResource(id = R.drawable.ic_launcher_foreground),
+                        contentDescription = "Logo mTickets",
+                        modifier = Modifier.size(30.dp)
+                    )
+                }
+                Text(
+                    text = titulo,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         },
         navigationIcon = {
             if (onVolver != null) {
