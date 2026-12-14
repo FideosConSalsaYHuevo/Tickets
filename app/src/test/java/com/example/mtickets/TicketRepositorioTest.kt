@@ -2,6 +2,8 @@ package com.example.mtickets
 
 import com.example.mtickets.data.Estado
 import com.example.mtickets.data.Prioridad
+import com.example.mtickets.data.TicketCacheDAO
+import com.example.mtickets.data.TicketCacheEntity
 import com.example.mtickets.data.TicketRepositorio
 import com.example.mtickets.data.remote.ExternalApiService
 import com.example.mtickets.data.remote.TicketsApiService
@@ -24,6 +26,7 @@ import retrofit2.converter.gson.GsonConverterFactory
 class TicketRepositorioTest {
 
     private lateinit var server: MockWebServer
+    private lateinit var retrofit: Retrofit
     private lateinit var repo: TicketRepositorio
 
     @Before
@@ -32,7 +35,7 @@ class TicketRepositorioTest {
         server = MockWebServer()
         server.start()
 
-        val retrofit = Retrofit.Builder()
+        retrofit = Retrofit.Builder()
             .baseUrl(server.url("/"))
             .client(OkHttpClient())
             .addConverterFactory(GsonConverterFactory.create())
@@ -104,6 +107,35 @@ class TicketRepositorioTest {
     }
 
     @Test
+    fun recuperacionPassword_flujoExitosoYErrores() = runTest {
+        // 1. Solicitar código exitosamente
+        server.enqueue(
+            MockResponse().setResponseCode(200)
+                .setBody("""{"mensaje":"Código generado","codigoDemo":"482910"}""")
+        )
+        val solicitudOk = repo.solicitarRecuperacion("ti@mpaz.test")
+        assertTrue(solicitudOk.isSuccess)
+        assertEquals("482910", solicitudOk.getOrNull()?.codigoDemo)
+
+        // 2. Solicitar código con correo inexistente (404)
+        server.enqueue(MockResponse().setResponseCode(404))
+        val solicitud404 = repo.solicitarRecuperacion("noexiste@mpaz.test")
+        assertTrue(solicitud404.isFailure)
+        assertEquals("No existe una cuenta activa con ese correo", solicitud404.exceptionOrNull()?.message)
+
+        // 3. Restablecer contraseña exitosamente (204)
+        server.enqueue(MockResponse().setResponseCode(204))
+        val resetOk = repo.restablecerPassword("ti@mpaz.test", "482910", "nueva123")
+        assertTrue(resetOk.isSuccess)
+
+        // 4. Restablecer contraseña con código inválido o expirado (400)
+        server.enqueue(MockResponse().setResponseCode(400))
+        val reset400 = repo.restablecerPassword("ti@mpaz.test", "000000", "nueva123")
+        assertTrue(reset400.isFailure)
+        assertEquals("Código incorrecto o expirado", reset400.exceptionOrNull()?.message)
+    }
+
+    @Test
     fun crearTicket_exitoso() = runTest {
         val json = """
             {
@@ -134,6 +166,77 @@ class TicketRepositorioTest {
 
         assertTrue(resultado.isSuccess)
         assertEquals("MP-0015", resultado.getOrNull()?.codigo)
+    }
+
+    @Test
+    fun modoOfflineYSincronizacion_cacheLocal() = runTest {
+        val fakeDao = FakeTicketCacheDAO()
+        val repoOffline = TicketRepositorio(
+            ticketsApi = retrofit.create(TicketsApiService::class.java),
+            usuariosApi = retrofit.create(UsuariosApiService::class.java),
+            externalApi = retrofit.create(ExternalApiService::class.java),
+            cacheDao = fakeDao
+        )
+
+        // Simulamos un servidor caído para forzar fallo de red
+        val serverCaido = MockWebServer()
+        serverCaido.start()
+        val urlCaida = serverCaido.url("/")
+        serverCaido.shutdown()
+
+        val retrofitSinRed = Retrofit.Builder()
+            .baseUrl(urlCaida)
+            .client(OkHttpClient())
+            .addConverterFactory(GsonConverterFactory.create())
+            .build()
+
+        val repoSinRed = TicketRepositorio(
+            ticketsApi = retrofitSinRed.create(TicketsApiService::class.java),
+            usuariosApi = retrofitSinRed.create(UsuariosApiService::class.java),
+            externalApi = retrofitSinRed.create(ExternalApiService::class.java),
+            cacheDao = fakeDao
+        )
+
+        // 1. Crear ticket offline lo guarda en Room con estado PENDIENTE_SYNC
+        val creadoOffline = repoSinRed.crearTicket(
+            titulo = "Enchufe suelto",
+            descripcion = "Enchufe de pared sin tapa en sala 5",
+            categoriaId = 1L,
+            ubicacionId = 2L,
+            detalleUbicacion = "Pared norte",
+            categoriaNombre = "Electricidad",
+            ubicacionNombre = "Sala 5"
+        )
+        assertTrue(creadoOffline.isSuccess)
+        assertEquals("PENDIENTE_SYNC", creadoOffline.getOrNull()?.estado)
+        assertEquals(1, fakeDao.listarPendientesSincronizar().size)
+
+        // 2. Listar tickets offline devuelve el ticket cacheado
+        val listaOffline = repoSinRed.listarTickets()
+        assertEquals(1, listaOffline.size)
+        assertEquals("Enchufe suelto", listaOffline[0].titulo)
+
+        // 3. Al volver la conexión, sincronizarPendientes sube el ticket y limpia la cola
+        val ticketSincronizadoJson = """
+            {
+              "id": 30, "codigo": "MP-0030", "titulo": "Enchufe suelto",
+              "descripcion": "Enchufe de pared sin tapa en sala 5",
+              "categoria": {"id": 1, "nombre": "Electricidad"},
+              "ubicacion": {"id": 2, "nombre": "Sala 5"},
+              "detalleUbicacion": "Pared norte", "solicitanteId": 1, "solicitante": "Docente",
+              "cargoSolicitante": "Profesor", "prioridad": null, "estado": "PENDIENTE",
+              "responsableId": null, "responsable": null, "materiales": null,
+              "fechaCreacion": "2026-12-14T02:00:00Z",
+              "fechaAsignacion": null, "fechaSolucion": null, "fechaCierre": null
+            }
+        """.trimIndent()
+        server.enqueue(MockResponse().setResponseCode(201).setBody(ticketSincronizadoJson))
+        server.enqueue(MockResponse().setResponseCode(200).setBody("[$ticketSincronizadoJson]"))
+
+        val listaOnline = repoOffline.listarTickets()
+        assertEquals(0, fakeDao.listarPendientesSincronizar().size)
+        assertEquals(1, listaOnline.size)
+        assertEquals("MP-0030", listaOnline[0].codigo)
     }
 
     @Test
@@ -235,7 +338,6 @@ class TicketRepositorioTest {
 
     @Test
     fun manejoErroresHTTP_yCancelarTicket() = runTest {
-        // Verificar TokenManager sin sesión y con sesión
         assertNull(TokenManager.token)
         TokenManager.saveSession(
             "abc",
@@ -245,7 +347,6 @@ class TicketRepositorioTest {
         TokenManager.clearSession()
         assertNull(TokenManager.token)
 
-        // Respuestas de error HTTP (500 / 400 / 404) para cubrir ramas else y catch
         server.enqueue(MockResponse().setResponseCode(500))
         assertTrue(repo.listarResponsables().isEmpty())
 
@@ -293,5 +394,35 @@ class TicketRepositorioTest {
 
         server.enqueue(MockResponse().setResponseCode(500))
         assertTrue(repo.obtenerPostsExternos().isEmpty())
+    }
+
+    private class FakeTicketCacheDAO : TicketCacheDAO {
+        private val items = mutableListOf<TicketCacheEntity>()
+        private var nextId = 1
+
+        override suspend fun guardarTodos(tickets: List<TicketCacheEntity>) {
+            tickets.forEach { insertar(it) }
+        }
+
+        override suspend fun insertar(ticket: TicketCacheEntity): Long {
+            val conId = if (ticket.localId == 0) ticket.copy(localId = nextId++) else ticket
+            items.removeAll { it.localId == conId.localId }
+            items.add(conId)
+            return conId.localId.toLong()
+        }
+
+        override suspend fun listarTodos(): List<TicketCacheEntity> =
+            items.sortedByDescending { it.localId }
+
+        override suspend fun listarPendientesSincronizar(): List<TicketCacheEntity> =
+            items.filter { it.pendienteSincronizar }
+
+        override suspend fun limpiarSincronizados() {
+            items.removeAll { !it.pendienteSincronizar }
+        }
+
+        override suspend fun eliminarPorLocalId(localId: Int) {
+            items.removeAll { it.localId == localId }
+        }
     }
 }
