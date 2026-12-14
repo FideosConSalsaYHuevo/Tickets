@@ -71,6 +71,52 @@ class TicketRepositorio(
         }
     }
 
+    suspend fun registrarUsuario(
+        nombre: String,
+        cargo: String,
+        correo: String,
+        password: String
+    ): Result<LoginResponse> {
+        return try {
+            val res = usuariosApi.registrar(RegistroRequest(nombre, cargo, correo, password))
+            if (res.isSuccessful && res.body() != null) {
+                val body = res.body()!!
+                TokenManager.saveSession(body.token, body.usuario)
+                Result.success(body)
+            } else {
+                val msg = if (res.code() == 409) "Ya existe una cuenta registrada con ese correo"
+                else "No se pudo completar el registro (${res.code()})"
+                Result.failure(Exception(msg))
+            }
+        } catch (e: Exception) {
+            Result.failure(Exception("Error de conexión con el servidor"))
+        }
+    }
+
+    suspend fun obtenerMiPerfil(): UsuarioDTO? {
+        return try {
+            val res = usuariosApi.getMiPerfil()
+            if (res.isSuccessful) res.body() else TokenManager.currentUser
+        } catch (e: Exception) {
+            TokenManager.currentUser
+        }
+    }
+
+    suspend fun cambiarPassword(actual: String, nueva: String): Result<Unit> {
+        return try {
+            val res = usuariosApi.cambiarPassword(CambiarPasswordRequest(actual, nueva))
+            if (res.isSuccessful) {
+                Result.success(Unit)
+            } else {
+                val msg = if (res.code() == 400) "La contraseña actual es incorrecta"
+                else "No se pudo cambiar la contraseña (${res.code()})"
+                Result.failure(Exception(msg))
+            }
+        } catch (e: Exception) {
+            Result.failure(Exception("Error de conexión con el servidor"))
+        }
+    }
+
     // --- CATÁLOGOS ---
     suspend fun listarCategorias(): List<CatalogoDTO> {
         return try {

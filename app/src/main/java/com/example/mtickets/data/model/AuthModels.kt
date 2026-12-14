@@ -50,3 +50,15 @@ data class CrearUsuarioRequest(
     val password: String,
     val rol: String
 )
+
+data class RegistroRequest(
+    val nombre: String,
+    val cargo: String,
+    val correo: String,
+    val password: String
+)
+
+data class CambiarPasswordRequest(
+    val actual: String,
+    val nueva: String
+)

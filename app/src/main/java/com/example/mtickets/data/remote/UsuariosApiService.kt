@@ -25,4 +25,10 @@ interface UsuariosApiService {
 
     @POST("api/usuarios")
     suspend fun crearUsuario(@Body request: CrearUsuarioRequest): Response<UsuarioDTO>
+
+    @POST("api/auth/registro")
+    suspend fun registrar(@Body request: RegistroRequest): Response<LoginResponse>
+
+    @POST("api/usuarios/me/password")
+    suspend fun cambiarPassword(@Body request: CambiarPasswordRequest): Response<Unit>
 }

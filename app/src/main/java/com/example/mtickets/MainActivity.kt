@@ -39,6 +39,8 @@ import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockReset
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.Work
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -46,6 +48,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -98,6 +101,7 @@ fun PantallaLogin() {
     var cargando by remember { mutableStateOf(false) }
 
     var mostrarRecuperar by remember { mutableStateOf(false) }
+    var mostrarRegistro by remember { mutableStateOf(false) }
     var visible by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
@@ -105,7 +109,7 @@ fun PantallaLogin() {
     }
 
     Scaffold(
-        topBar = { BarraSuperior("mTickets") }
+        topBar = { BarraSuperior("Tickets") }
     ) { innerPadding ->
         AnimatedVisibility(
             visible = visible,
@@ -252,6 +256,20 @@ fun PantallaLogin() {
                     }
                 }
 
+                OutlinedButton(
+                    onClick = { mostrarRegistro = true },
+                    enabled = !cargando,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.PersonAdd,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Crear cuenta nueva")
+                }
+
                 TextButton(
                     onClick = { mostrarRecuperar = true },
                     enabled = !cargando,
@@ -301,6 +319,22 @@ fun PantallaLogin() {
         }
     }
 
+    if (mostrarRegistro) {
+        DialogoRegistroUsuario(
+            repositorio = repositorio,
+            onDismiss = { mostrarRegistro = false },
+            onRegistroExitoso = { loginResponse ->
+                mostrarRegistro = false
+                correo = loginResponse.usuario.correo
+                password = ""
+                error = ""
+                val intent = Intent(context, ListaTicketsActivity::class.java)
+                intent.putExtra(EXTRA_USUARIO_ID, loginResponse.usuario.id.toInt())
+                context.startActivity(intent)
+            }
+        )
+    }
+
     if (mostrarRecuperar) {
         DialogoRecuperarPassword(
             correoInicial = correo,
@@ -315,6 +349,135 @@ fun PantallaLogin() {
             }
         )
     }
+}
+
+@Composable
+private fun DialogoRegistroUsuario(
+    repositorio: TicketRepositorio,
+    onDismiss: () -> Unit,
+    onRegistroExitoso: (com.example.mtickets.data.model.LoginResponse) -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    var nombre by rememberSaveable { mutableStateOf("") }
+    var cargo by rememberSaveable { mutableStateOf("") }
+    var correoReg by rememberSaveable { mutableStateOf("") }
+    var passwordReg by rememberSaveable { mutableStateOf("") }
+    var procesando by remember { mutableStateOf(false) }
+    var errorDialogo by remember { mutableStateOf("") }
+
+    val formularioValido = nombre.trim().length >= 3 &&
+            cargo.trim().length >= 2 &&
+            correoReg.contains("@") &&
+            passwordReg.length >= 6
+
+    AlertDialog(
+        onDismissRequest = { if (!procesando) onDismiss() },
+        icon = {
+            Icon(
+                imageVector = Icons.Default.PersonAdd,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary
+            )
+        },
+        title = { Text("Crear cuenta de solicitante") },
+        text = {
+            Column(
+                modifier = Modifier
+                    .verticalScroll(rememberScrollState())
+                    .animateContentSize(),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "Regístrate con tus datos institucionales para reportar y hacer seguimiento a solicitudes de mantención.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                OutlinedTextField(
+                    value = nombre,
+                    onValueChange = { nombre = it; errorDialogo = "" },
+                    label = { Text("Nombre completo") },
+                    leadingIcon = { Icon(Icons.Default.Person, contentDescription = null) },
+                    singleLine = true,
+                    enabled = !procesando,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = cargo,
+                    onValueChange = { cargo = it; errorDialogo = "" },
+                    label = { Text("Cargo (ej. Docente, Inspector)") },
+                    leadingIcon = { Icon(Icons.Default.Work, contentDescription = null) },
+                    singleLine = true,
+                    enabled = !procesando,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = correoReg,
+                    onValueChange = { correoReg = it; errorDialogo = "" },
+                    label = { Text("Correo institucional") },
+                    leadingIcon = { Icon(Icons.Default.Email, contentDescription = null) },
+                    singleLine = true,
+                    enabled = !procesando,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = passwordReg,
+                    onValueChange = { passwordReg = it; errorDialogo = "" },
+                    label = { Text("Contraseña (mín. 6 caracteres)") },
+                    leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null) },
+                    singleLine = true,
+                    enabled = !procesando,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                AnimatedVisibility(
+                    visible = errorDialogo.isNotEmpty(),
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut()
+                ) {
+                    Text(
+                        text = errorDialogo,
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = !procesando && formularioValido,
+                onClick = {
+                    scope.launch {
+                        procesando = true
+                        errorDialogo = ""
+                        val res = repositorio.registrarUsuario(
+                            nombre = nombre.trim(),
+                            cargo = cargo.trim(),
+                            correo = correoReg.trim(),
+                            password = passwordReg
+                        )
+                        procesando = false
+                        res.onSuccess { loginResponse ->
+                            onRegistroExitoso(loginResponse)
+                        }.onFailure { e ->
+                            errorDialogo = e.message ?: "No se pudo registrar la cuenta"
+                        }
+                    }
+                }
+            ) {
+                Text(if (procesando) "Creando..." else "Registrarme")
+            }
+        },
+        dismissButton = {
+            TextButton(
+                enabled = !procesando,
+                onClick = onDismiss
+            ) {
+                Text("Cancelar")
+            }
+        }
+    )
 }
 
 @Composable
